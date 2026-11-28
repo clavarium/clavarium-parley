@@ -4155,6 +4155,11 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         }
         text.append(rest);
         if (row.re) text.append(' ', reRow(row.re, { schemes }, words, 'other', 'parley-line-re'));
+        /* A long one: two lines, the rest a tap away (28-11: a reminder repeated whole filled a phone). */
+        if (String(row.text ?? '').length > 90) {
+            line.dataset.long = 'true';
+            text.addEventListener('click', (event) => { if (event.target.closest('button')) return; line.dataset.open = line.dataset.open === 'true' ? 'false' : 'true'; });
+        }
         line.append(text, time(row.time, row.when));
         if (row.actions.length && act) {
             const buttons = el('div', 'parley-system-actions');
