@@ -237,8 +237,10 @@
 .parley .parley-replies-more[hidden] { display: none; }
 
 /* ---- lines of the application: what happened around the agent ---- */
-.parley-system { align-self: stretch; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: .3em .7em; padding: .45em .8em; margin: .1em 0; border-top: 1px solid var(--parley-line); border-bottom: 1px solid var(--parley-line); color: var(--parley-dim); font-size: .9em; text-align: center; }
+.parley-system { align-self: stretch; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: .3em .7em; padding: .45em .8em; margin: .1em 0; border-top: 1px solid var(--parley-line); border-bottom: 1px solid var(--parley-line); color: color-mix(in srgb, var(--parley-text) 72%, var(--parley-dim)); font-size: .9em; text-align: center; }
 .parley-system-text { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+/* 29-11: a line said again, once, with how many times. */
+.parley-system-repeat { order: 2; font-size: .85em; font-weight: 600; padding: 0 .45em; border-radius: 999px; border: 1px solid var(--parley-line); }
 /* 28-11: a long line of the application (a reminder repeated whole) takes two lines at most, read left to right; a tap shows it all. */
 .parley-system[data-long="true"] .parley-system-text { text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: pointer; }
 .parley-system[data-long="true"][data-open="true"] .parley-system-text { display: block; -webkit-line-clamp: unset; line-clamp: unset; }

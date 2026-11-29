@@ -304,7 +304,7 @@ export const KEYS = Object.freeze(['send', 'placeholder', 'empty', 'view', 'simp
     'req-fact-where', 'req-fact-guests', 'req-fact-online', 'req-fact-name', 'req-fact-email', 'req-fact-phone', 'req-fact-size', 'req-fact-path', 'req-yes-accept', 'req-yes-decline', 'req-yes-maybe',
     'req-yes-answer', 'req-yes-send', 'req-yes-schedule', 'req-yes-save-draft', 'req-yes-forward', 'req-yes-move', 'req-yes-mark', 'req-yes-delete', 'req-yes-create', 'req-yes-create-invite',
     'req-yes-change', 'req-yes-add', 'req-yes-update', 'req-yes-run', 'req-yes-type', 'req-yes-open', 'req-yes-write', 'req-no', 'req-always', 'req-always-this',
-    'line-topic-request', 'line-topic-notice', 'line-accepted', 'line-done', 'line-failed', 'line-failed-plain', 'line-refused', 'line-timeout', 'line-withdrawn', 'line-stopped', 'line-handled',
+    'line-topic-request', 'line-topic-notice', 'line-topic-docket-done', 'line-topic-docket-failed', 'line-topic-docket-unhandled', 'line-docket-done', 'line-docket-done-said', 'line-docket-failed', 'line-docket-unhandled', 'line-accepted', 'line-done', 'line-failed', 'line-failed-plain', 'line-refused', 'line-timeout', 'line-withdrawn', 'line-stopped', 'line-handled',
     'line-flash', 'line-flash-device', 'line-notice', 'line-notice-said', 'line-notice-at', 'notice-later', 'notice-mail-bounced', 'notice-mail-delayed', 'notice-mail-send-failed',
     'notice-mail-later-failed', 'notice-mail-later-unsure', 'notice-mail-later-late', 'notice-mail-sent-late', 'notice-mail-later-draft-kept', 'notice-calendar-declined',
     'request-re', 'request-re-forward', 'request-re-mail', 'line-re-sent', 'ref-chip', 'times', 'times-short', 'times-full', 'times-written', 'zone', 'zone-device', 'time-written']);
@@ -1226,11 +1226,22 @@ export function view(data, { words = {}, view: as = 'simple', now = Date.now(), 
     /* The day when it changes, the time when long passed. */
     const shown = [];
     let previous = null;
+    /* 29-11: the same line of the application again and again (a reminder told three times) is one line,
+       « ×3 »; and a time is written once a minute -- not under a divider that says it already, nor again on
+       the next line of the same minute. Its full date stays in its title. */
+    let lastClock = null; let lastSystem = null;
     for (const row of batched) {
+        if (row.type === 'message' && row.from === 'system' && !row.request && lastSystem && lastSystem.text === row.text && !row.actions?.length && !lastSystem.actions?.length) {
+            lastSystem.repeat = (lastSystem.repeat ?? 1) + 1;
+            if (row.end !== null && row.end !== undefined) previous = row.end;
+            continue;
+        }
         if (row.at !== null && row.at !== undefined) {
             if (previous === null || dayKey(row.at) !== dayKey(previous)) shown.push({ type: 'day', key: `d:${dayKey(row.at)}`, text: dayText(row.at, now, words, locale) });
-            else if (row.at - previous > GAP_MS) shown.push({ type: 'gap', key: `g:${row.key}`, text: clock(row.at, locale) });
+            else if (row.at - previous > GAP_MS) { const text = clock(row.at, locale); shown.push({ type: 'gap', key: `g:${row.key}`, text }); lastClock = text; }
         }
+        if (typeof row.time === 'string' && row.time) { if (row.time === lastClock) row.time = ''; else lastClock = row.time; }
+        lastSystem = row.type === 'message' && row.from === 'system' && !row.request ? row : null;
         shown.push(row);
         if (row.end !== null && row.end !== undefined) previous = row.end;
     }
@@ -4160,6 +4171,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
             line.dataset.long = 'true';
             text.addEventListener('click', (event) => { if (event.target.closest('button')) return; line.dataset.open = line.dataset.open === 'true' ? 'false' : 'true'; });
         }
+        if (row.repeat > 1) line.append(el('span', 'parley-system-repeat', `×${row.repeat}`));
         line.append(text, time(row.time, row.when));
         if (row.actions.length && act) {
             const buttons = el('div', 'parley-system-actions');
@@ -4845,7 +4857,9 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         else m.setAttribute('role', 'img');
         return m;
     }
-    const paintJump = () => { jump.hidden = sticky; jumpCount.textContent = awayCount > 0 ? String(awayCount) : ''; jumpCount.hidden = awayCount === 0; };
+    /* 29-11: shown when there is something to go down to -- news below, or more than a screen of thread --
+       not for the last few lines. */
+    const paintJump = () => { jump.hidden = sticky || (awayCount === 0 && thread.scrollHeight - thread.scrollTop - thread.clientHeight < thread.clientHeight * 0.6); jumpCount.textContent = awayCount > 0 ? String(awayCount) : ''; jumpCount.hidden = awayCount === 0; };
     jump.addEventListener('click', () => { sticky = true; awayCount = 0; bottom(); paintJump(); });
     thread.addEventListener('scroll', () => { const was = sticky; sticky = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40; if (sticky) awayCount = 0; if (was !== sticky || sticky) paintJump(); }, { passive: true });
     /* The page around it settles (fonts, a keyboard, a turned phone): the newest stays in sight. */
