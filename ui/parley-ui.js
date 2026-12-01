@@ -5021,7 +5021,8 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
             if (!matches.length && notHere().length) void reach(notHere()[0]);
         } catch { /* the search of what is shown stays */ }
     }
-    function openSearch() { steps.opened('search', closeSearch); searching = true; finder.hidden = false; showPrefs(false); query.focus(); query.select?.(); repaint(); }
+    /* The menu it was opened from goes first: closed after, its step took the search (above it) away at once (01-12). */
+    function openSearch() { showPrefs(false); steps.opened('search', closeSearch); searching = true; finder.hidden = false; query.focus(); query.select?.(); repaint(); }
     function closeSearch() { steps.closed('search'); searching = false; finder.hidden = true; query.value = ''; matches = []; afar = { q: '', matches: [] }; asked += 1; repaint(); sticky = true; bottom(); paintJump(); }
     searchButton.addEventListener('click', openSearch);
     mediaButton.addEventListener('click', () => { showPrefs(false); shelf.show(); });
