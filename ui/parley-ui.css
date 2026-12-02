@@ -1065,7 +1065,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
    irreversible: an orange one, and what to look at twice in a band of that colour. */
 .parley-request, .parley-requests { align-self: stretch; box-sizing: border-box; min-width: 0; max-width: 44em; margin: .15em 0; background: var(--parley-bg, #fff); color: var(--parley-text, #16181d);
   border: 1px solid var(--parley-line, #d3d7de); border-left: 3px solid var(--parley-ask, #8a5d00); border-radius: 10px; text-align: left; }
-.parley-request[data-irreversible="true"], .parley-requests:has([data-irreversible="true"]) { border-left-color: var(--parley-risk, #a3581a); }
+.parley-request[data-irreversible="true"], .parley-requests:has([data-irreversible="true"]), .parley-request[data-kind="lease"], .parley-requests:has([data-kind="lease"]) { border-left-color: var(--parley-risk, #a3581a); }
 .parley-request[data-in-block="true"] { margin: 0; border-width: 1px 0 0; border-radius: 0; }
 .parley-request[data-state] { border-left-color: var(--parley-line, #d3d7de); }
 .parley-request button, .parley-requests button, .parley-request-sheet button { font: inherit; font-size: .9em; font-weight: 600; min-height: 40px; padding: 0 1em; border-radius: 8px; border: 1px solid var(--parley-line, #d3d7de);
@@ -1073,7 +1073,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley-request button:disabled, .parley-requests button:disabled { opacity: .5; cursor: default; }
 .parley-request button:focus-visible, .parley-requests button:focus-visible, .parley-request-sheet button:focus-visible { outline: 2px solid var(--parley-action, #0b53c0); outline-offset: 2px; }
 .parley-request .parley-request-yes, .parley-requests .parley-request-yes, .parley-request-sheet .parley-request-yes { border-color: var(--parley-ask, #8a5d00); color: var(--parley-ask, #8a5d00); }
-.parley-request[data-irreversible="true"] .parley-request-yes, .parley-request-sheet[data-irreversible="true"] .parley-request-yes { border-color: var(--parley-risk, #a3581a); color: var(--parley-risk, #a3581a); }
+.parley-request[data-irreversible="true"] .parley-request-yes, .parley-request-sheet[data-irreversible="true"] .parley-request-yes, .parley-request[data-kind="lease"] .parley-request-yes, .parley-request-sheet[data-kind="lease"] .parley-request-yes { border-color: var(--parley-risk, #a3581a); color: var(--parley-risk, #a3581a); }
 /* Its head is one button: the whole of it unfolds the card. */
 .parley-request .parley-request-head { display: flex; align-items: flex-start; gap: .65em; width: 100%; min-height: 0; padding: .65em .8em 0; border: 0; border-radius: 10px 10px 0 0; background: transparent; color: inherit; font-weight: 400; font-size: 1em; text-align: left; }
 .parley-request-icon { flex: none; width: 1.9em; height: 1.9em; border-radius: 8px; display: grid; place-items: center; background: var(--parley-agent, #f3f4f6); color: var(--parley-dim, #5a5f69); }
@@ -1173,8 +1173,10 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 /* AN AUTONOMY RUNNING (#455): a bar above the thread, the colour of a question; Stop at its end. */
 .parley-lease { flex: none; display: flex; align-items: center; gap: .5em; margin: 0 2px; padding: .3em .4em .3em .6em; border-bottom: 1px solid var(--parley-line); background: var(--parley-bg); color: var(--parley-ask, #8a5d00); font-size: .88em; }
 .parley-lease[hidden] { display: none; }
+/* the simple view's settings float at the top right, over the column: the bar leaves them their room, so Stop is never under them */
+.parley[data-view="simple"] .parley-lease { padding-right: 3em; }
 .parley-lease .parley-sign { width: 1.05em; height: 1.05em; flex: none; }
-.parley-lease-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.parley-lease-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .parley .parley-lease-stop { flex: none; min-height: 2.2em; padding: 0 .9em; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
 /* Its card: the lines, each a box to untick; the times, one pressed. */
 .parley-request-lease { margin: .5em .8em 0; font-size: .9em; }

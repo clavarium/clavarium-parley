@@ -435,5 +435,6 @@
   "lease-stop-hint": "Une action déjà partie se termine",
   "line-lease-end": "Autonomie finie : {count} actions, {failed} échecs, {minutes} min",
   "line-lease-kept": "Autonomie gardée après un redémarrage, jusqu'à {until}",
+  "line-lease-given": "Autonomie accordée : {minutes} min",
   "alert-lease": "{name} demande {minutes} min d'autonomie"
 }

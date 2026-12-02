@@ -435,5 +435,6 @@
   "lease-stop-hint": "An action under way still finishes",
   "line-lease-end": "Autonomy over: {count} actions, {failed} failed, {minutes} min",
   "line-lease-kept": "Autonomy kept after a restart, until {until}",
+  "line-lease-given": "Autonomy given: {minutes} min",
   "alert-lease": "{name} asks for {minutes} min of autonomy"
 }

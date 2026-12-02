@@ -310,7 +310,7 @@ export const KEYS = Object.freeze(['send', 'placeholder', 'empty', 'view', 'simp
     'line-topic-request', 'line-topic-notice', 'line-topic-docket-done', 'line-topic-docket-failed', 'line-topic-docket-unhandled', 'line-docket-done', 'line-docket-done-said', 'line-docket-failed', 'line-docket-unhandled', 'line-accepted', 'line-done', 'line-failed', 'line-failed-plain', 'line-refused', 'line-timeout', 'line-withdrawn', 'line-stopped', 'line-handled',
     'line-flash', 'line-flash-device', 'line-notice', 'line-notice-said', 'line-notice-at', 'notice-later', 'notice-mail-bounced', 'notice-mail-delayed', 'notice-mail-send-failed',
     'notice-mail-later-failed', 'notice-mail-later-unsure', 'notice-mail-later-late', 'notice-mail-sent-late', 'notice-mail-later-draft-kept', 'notice-calendar-declined',
-    'request-re', 'request-re-forward', 'request-re-mail', 'line-re-sent', 'req-lease', 'req-lease-actions', 'request-lease-lines', 'request-lease-time', 'lease-bar', 'lease-stop', 'lease-stop-hint', 'line-lease-end', 'line-lease-kept', 'ref-chip', 'times', 'times-short', 'times-full', 'times-written', 'zone', 'zone-device', 'time-written']);
+    'request-re', 'request-re-forward', 'request-re-mail', 'line-re-sent', 'req-lease', 'req-lease-actions', 'request-lease-lines', 'request-lease-time', 'lease-bar', 'lease-stop', 'lease-stop-hint', 'line-lease-end', 'line-lease-kept', 'line-lease-given', 'ref-chip', 'times', 'times-short', 'times-full', 'times-written', 'zone', 'zone-device', 'time-written']);
 /* THE REACTIONS offered by default, each with its Lucide icon; their words
    are "react-<id>" (shown under the icon) and "react-<id>-hint" (on hover).
    The same ids as REACTIONS of parley-host.mjs, which says which wake. */
@@ -1224,7 +1224,7 @@ export function view(data, { words = {}, view: as = 'simple', now = Date.now(), 
         batched.push(row);
     }
     for (const row of batched) if (row.type === 'requests') { row.time = row.lines[0].time; row.when = row.lines[0].when; row.lines = row.lines.map(({ at, end, trail, ...l }) => l); }
-    const newestRisky = batched.flatMap((r) => (r.type === 'requests' ? r.lines : [r])).reverse().find((r) => r.request && r.request.irreversible && !r.request.state);
+    const newestRisky = batched.flatMap((r) => (r.type === 'requests' ? r.lines : [r])).reverse().find((r) => r.request && (r.request.irreversible || r.request.lease) && !r.request.state);
     for (const row of batched) if (row.request) row.open = row === newestRisky;
     /* The day when it changes, the time when long passed. */
     const shown = [];
