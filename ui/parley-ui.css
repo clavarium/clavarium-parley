@@ -1171,7 +1171,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 /* FOR YOU (06-11): in a room, what is said to the person is marked as a mention is -- a thin bar of colour, no label. */
 .parley-said[data-for-you="true"] { box-shadow: inset 3px 0 0 var(--parley-accent, #d4a017); padding-left: .75em; }
 /* AN AUTONOMY RUNNING (#455): a bar above the thread, the colour of a question; Stop at its end. */
-.parley-lease { flex: none; display: flex; align-items: center; gap: .5em; margin: 0 2px; padding: .3em .4em .3em .6em; border-bottom: 1px solid var(--parley-line); background: var(--parley-bg); color: var(--parley-ask, #8a5d00); font-size: .88em; }
+.parley-lease { flex: none; display: flex; align-items: center; gap: .5em; width: 100%; max-width: var(--parley-column); margin: 0 auto; box-sizing: border-box; /* in the column, as the floating settings are: its right edge under theirs */ padding: .3em .4em .3em .6em; border-bottom: 1px solid var(--parley-line); background: var(--parley-bg); color: var(--parley-ask, #8a5d00); font-size: .88em; }
 .parley-lease[hidden] { display: none; }
 /* the simple view's settings float at the top right, over the column: the bar leaves them their room, so Stop is never under them */
 .parley[data-view="simple"] .parley-lease { padding-right: 3em; }
