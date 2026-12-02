@@ -425,5 +425,15 @@
   "times-written": "As written",
   "zone": "Time zone",
   "zone-device": "Browser ({zone})",
-  "time-written": "Written: {text}"
+  "time-written": "Written: {text}",
+  "req-lease": "{minutes} min of autonomy",
+  "req-lease-actions": "about {count} actions, {cap} at most",
+  "request-lease-lines": "May do without asking",
+  "request-lease-time": "For",
+  "lease-bar": "Autonomy · {left} left · {count} actions",
+  "lease-stop": "Stop",
+  "lease-stop-hint": "An action under way still finishes",
+  "line-lease-end": "Autonomy over: {count} actions, {failed} failed, {minutes} min",
+  "line-lease-kept": "Autonomy kept after a restart, until {until}",
+  "alert-lease": "{name} asks for {minutes} min of autonomy"
 }

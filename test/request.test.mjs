@@ -294,3 +294,65 @@ test('a long mail on a request is kept whole, up to its bound (06-11: cut at 600
     assert.ok(requestOf({ id: 'q', title: 'Send', quote: text }).quote.endsWith('La fin.'));
     assert.equal(requestOf({ id: 'q', title: 'Send', quote: 'z'.repeat(REQUEST_QUOTE_MAX + 50) }).quote.length, REQUEST_QUOTE_MAX);
 });
+
+/* #455: AN AUTONOMY FOR A WHILE -- its lines to untick, a shorter time, never in Accept all; running, a bar
+   above the thread with its time left, its count and Stop. */
+const lease = (id, more = {}) => ({
+    kind: 'lease', title: { k: 'req-lease', v: { minutes: 45 } }, sub: [{ k: 'req-lease-actions', v: { count: 120, cap: 180 } }], why: 'Sort the invoices',
+    lease: { lines: ['Mail pro · move, flag · Invoices', 'GitHub · create_issue'], minutes: [15, 30, 45] }, irreversible: true,
+    yes: { id: `allow:${id}`, label: { k: 'req-yes-accept' } }, no: { id: `deny:${id}`, label: { k: 'req-no' } }, ...more,
+});
+
+test('an autonomy: its lines ticked at first, some unticked, a shorter time; Accept gives what was kept', () => {
+    const leave = fakePage();
+    try {
+        const acted = [];
+        const card = requestCard(lease('L1'), { words: texts('fr'), act: (id, choice) => acted.push([id, choice]) });
+        document.body.append(card);
+        assert.equal(card.dataset.kind, 'lease');
+        assert.equal(card.querySelector('.parley-request-title').textContent, '45 min d\'autonomie');
+        assert.equal(card.querySelector('.parley-request-sub').textContent, 'environ 120 actions, 180 au plus');
+        const ticks = () => [...card.querySelectorAll('.parley-request-lease-line')].map((l) => l.querySelector('input'));
+        assert.deepEqual(ticks().map((x) => x.checked), [true, true]);
+        const times = () => [...card.querySelectorAll('.parley-request-lease-min')];
+        assert.deepEqual(times().map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['15 min', 'false'], ['30 min', 'false'], ['45 min', 'true']]);
+        ticks()[1].checked = false; ticks()[1].dispatchEvent({ type: 'change' });
+        times()[1].click();
+        assert.equal(times()[1].getAttribute('aria-pressed'), 'true');
+        ticks()[0].checked = false; ticks()[0].dispatchEvent({ type: 'change' });
+        assert.equal(card.querySelector('.parley-request-yes').disabled, true, 'nothing kept: nothing to accept');
+        ticks()[0].checked = true; ticks()[0].dispatchEvent({ type: 'change' });
+        card.querySelector('.parley-request-yes').click();
+        assert.deepEqual(acted, [['allow:L1', { lines: [0], minutes: 30 }]]);
+        const plain = requestCard(mail('m'), { words: en, act: (id, choice) => acted.push([id, choice]) });
+        plain.querySelector('.parley-request-yes').click();
+        assert.deepEqual(acted.at(-1), ['allow:m', undefined], 'any other card: as before');
+    } finally { leave(); }
+});
+
+test('an autonomy is never in Accept all', () => {
+    const leave = fakePage();
+    try {
+        const block = requestBlock([lease('L2', { irreversible: false }), mail('n')], { words: en, act: () => {} });
+        assert.equal(block.querySelector('.parley-request-yes').textContent, 'Accept the 1 others', 'even said reversible, it is decided alone');
+    } finally { leave(); }
+});
+
+test('an autonomy running: a bar above the thread, its time left and count; Stop reaches the application; gone when it ends', async (t) => {
+    const leave = fakePage();
+    const root = document.createElement('div'); document.body.append(root);
+    const acted = [];
+    let data = { messages: [], lease: { until: new Date(Date.now() + 32 * 60_000 - 1000).toISOString(), count: 47, stop: 'lease-stop:L3' } };
+    const handle = mount(root, { load: async () => data, send: async () => {}, words: texts('fr'), every: 0, touch: false, act: (id) => acted.push(id) });
+    t.after(() => { try { handle.destroy(); } catch { /* gone */ } leave(); });
+    await settle(); await settle();
+    const bar = root.querySelector('.parley-lease');
+    assert.equal(bar.hidden, false);
+    assert.equal(bar.querySelector('.parley-lease-text').textContent, 'Autonomie · encore 32 min · 47 actions');
+    assert.equal(bar.querySelector('.parley-lease-stop').title, 'Une action déjà partie se termine');
+    bar.querySelector('.parley-lease-stop').click();
+    assert.deepEqual(acted, ['lease-stop:L3']);
+    data = { messages: [], lease: null };
+    await handle.refresh(); await settle();
+    assert.equal(root.querySelector('.parley-lease').hidden, true);
+});

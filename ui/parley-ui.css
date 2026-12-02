@@ -1170,6 +1170,21 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley-roomfold-signs .parley-look { margin-right: 0; }
 /* FOR YOU (06-11): in a room, what is said to the person is marked as a mention is -- a thin bar of colour, no label. */
 .parley-said[data-for-you="true"] { box-shadow: inset 3px 0 0 var(--parley-accent, #d4a017); padding-left: .75em; }
+/* AN AUTONOMY RUNNING (#455): a bar above the thread, the colour of a question; Stop at its end. */
+.parley-lease { flex: none; display: flex; align-items: center; gap: .5em; margin: 0 2px; padding: .3em .4em .3em .6em; border-bottom: 1px solid var(--parley-line); background: var(--parley-bg); color: var(--parley-ask, #8a5d00); font-size: .88em; }
+.parley-lease[hidden] { display: none; }
+.parley-lease .parley-sign { width: 1.05em; height: 1.05em; flex: none; }
+.parley-lease-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.parley .parley-lease-stop { flex: none; min-height: 2.2em; padding: 0 .9em; border: 1px solid currentColor; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+/* Its card: the lines, each a box to untick; the times, one pressed. */
+.parley-request-lease { margin: .5em .8em 0; font-size: .9em; }
+.parley-request-lease-lines { margin: 0; padding: 0; border: 0; }
+.parley-request-lease-lines legend { padding: 0; margin-bottom: .2em; color: var(--parley-dim); font-size: .9em; }
+.parley-request-lease-line { display: flex; gap: .5em; align-items: flex-start; min-height: 2em; padding: .15em 0; cursor: pointer; }
+.parley-request-lease-line input { flex: none; width: 1.1em; height: 1.1em; margin: .15em 0 0; }
+.parley-request-lease-time { display: flex; flex-wrap: wrap; gap: .4em; align-items: center; margin-top: .4em; }
+.parley-request .parley-request-lease-min { min-height: 2em; padding: 0 .7em; border: 1px solid var(--parley-line); border-radius: 999px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.parley-request .parley-request-lease-min[aria-pressed="true"] { border-color: var(--parley-ask, #8a5d00); color: var(--parley-ask, #8a5d00); font-weight: 600; }
 /* PINNED MESSAGES: the newest on a bar above the thread, the others a tap away; a small pin on each in the thread.
    Their colour is the application's accent (brass), else the colour of a question, in both themes. */
 .parley { --parley-pinned: var(--parley-pin, var(--parley-accent, var(--parley-ask))); }

@@ -425,5 +425,15 @@
   "times-written": "Telles qu'écrites",
   "zone": "Fuseau",
   "zone-device": "Navigateur ({zone})",
-  "time-written": "Écrit : {text}"
+  "time-written": "Écrit : {text}",
+  "req-lease": "{minutes} min d'autonomie",
+  "req-lease-actions": "environ {count} actions, {cap} au plus",
+  "request-lease-lines": "Pourra faire sans demander",
+  "request-lease-time": "Durée",
+  "lease-bar": "Autonomie · encore {left} · {count} actions",
+  "lease-stop": "Arrêter",
+  "lease-stop-hint": "Une action déjà partie se termine",
+  "line-lease-end": "Autonomie finie : {count} actions, {failed} échecs, {minutes} min",
+  "line-lease-kept": "Autonomie gardée après un redémarrage, jusqu'à {until}",
+  "alert-lease": "{name} demande {minutes} min d'autonomie"
 }

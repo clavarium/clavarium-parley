@@ -95,6 +95,9 @@
  *   (data.about)           optional, given with the data: [{ label, text,
  *                          tone }], its machine, on the side of the detailed
  *                          view
+ *   (data.lease)           optional: { until, count, stop? }, an autonomy
+ *                          running: a bar above the thread, its time left,
+ *                          its count, and Stop (act(stop))
  *
  * WHAT THE AGENT WRITES, RENDERED (`markdown: true`; without it, plain text).
  * Its Markdown is read into plain data (markdown(), below), then the page is
@@ -307,7 +310,7 @@ export const KEYS = Object.freeze(['send', 'placeholder', 'empty', 'view', 'simp
     'line-topic-request', 'line-topic-notice', 'line-topic-docket-done', 'line-topic-docket-failed', 'line-topic-docket-unhandled', 'line-docket-done', 'line-docket-done-said', 'line-docket-failed', 'line-docket-unhandled', 'line-accepted', 'line-done', 'line-failed', 'line-failed-plain', 'line-refused', 'line-timeout', 'line-withdrawn', 'line-stopped', 'line-handled',
     'line-flash', 'line-flash-device', 'line-notice', 'line-notice-said', 'line-notice-at', 'notice-later', 'notice-mail-bounced', 'notice-mail-delayed', 'notice-mail-send-failed',
     'notice-mail-later-failed', 'notice-mail-later-unsure', 'notice-mail-later-late', 'notice-mail-sent-late', 'notice-mail-later-draft-kept', 'notice-calendar-declined',
-    'request-re', 'request-re-forward', 'request-re-mail', 'line-re-sent', 'ref-chip', 'times', 'times-short', 'times-full', 'times-written', 'zone', 'zone-device', 'time-written']);
+    'request-re', 'request-re-forward', 'request-re-mail', 'line-re-sent', 'req-lease', 'req-lease-actions', 'request-lease-lines', 'request-lease-time', 'lease-bar', 'lease-stop', 'lease-stop-hint', 'line-lease-end', 'line-lease-kept', 'ref-chip', 'times', 'times-short', 'times-full', 'times-written', 'zone', 'zone-device', 'time-written']);
 /* THE REACTIONS offered by default, each with its Lucide icon; their words
    are "react-<id>" (shown under the icon) and "react-<id>-hint" (on hover).
    The same ids as REACTIONS of parley-host.mjs, which says which wake. */
@@ -1259,6 +1262,9 @@ export function view(data, { words = {}, view: as = 'simple', now = Date.now(), 
         items: items.map(({ at, type, key, ...item }) => item),
         unread: Number(data?.unread) || 0,
         pins,
+        /* AN AUTONOMY RUNNING (#455), given with the data: { until, count, stop? } -- a bar above the thread. */
+        lease: data?.lease && typeof data.lease === 'object' && Number.isFinite(Date.parse(data.lease.until))
+            ? { until: Date.parse(data.lease.until), count: Math.max(0, Math.trunc(Number(data.lease.count)) || 0), stop: typeof data.lease.stop === 'string' && data.lease.stop.length <= 200 ? data.lease.stop : '' } : null,
         /* The one question that waits, for what is typed to answer by default. */
         /* The one question still open, that the box answers by itself -- not a card (several questions,
            or a selector): it has its own fields and its own Send, and a message typed beside it is a message. */
@@ -1312,7 +1318,7 @@ export function since(base, delta) {
     const known = new Set((Array.isArray(base.messages) ? base.messages : []).map(keyOf));
     const fresh = (Array.isArray(delta.messages) ? delta.messages : []).filter((m) => m && (known.has(keyOf(m)) || oldest === null || String(m.at ?? '') >= oldest));
     const out = { ...base, messages: union(base.messages, fresh), steps: union(base.steps, delta.steps) };
-    for (const k of ['waiting', 'status', 'unread', 'pulse', 'files', 'altered', 'about', 'pins', 'cursor']) if (Object.hasOwn(delta, k)) out[k] = delta[k];
+    for (const k of ['waiting', 'status', 'unread', 'pulse', 'files', 'altered', 'about', 'pins', 'lease', 'cursor']) if (Object.hasOwn(delta, k)) out[k] = delta[k];
     return out;
 }
 /* An earlier part of the thread, put before what is shown: what is shown stays as it is
@@ -2979,8 +2985,8 @@ function card(file, words, open, size, title) {
    opens everything in a sheet over the page. An irreversible one has an amber edge. The act's
    button says the act; given `hold`, it waits that many seconds with Undo before it goes.
    Decided (`state`), it folds to one line. Several within a minute are one block (requestBlock). */
-export const REQUEST_KINDS = Object.freeze(['mail', 'calendar', 'contacts', 'files', 'terminal', 'browser', 'screen', 'device', 'git', 'other']);
-const REQUEST_ICON = Object.freeze({ mail: 'mail', calendar: 'calendar', contacts: 'user', files: 'file', terminal: 'square-terminal', browser: 'globe', screen: 'monitor', device: 'smartphone', git: 'git-branch', other: 'message-square' });
+export const REQUEST_KINDS = Object.freeze(['mail', 'calendar', 'contacts', 'files', 'terminal', 'browser', 'screen', 'device', 'git', 'lease', 'other']);
+const REQUEST_ICON = Object.freeze({ mail: 'mail', calendar: 'calendar', contacts: 'user', files: 'file', terminal: 'square-terminal', browser: 'globe', screen: 'monitor', device: 'smartphone', git: 'git-branch', lease: 'hourglass', other: 'message-square' });
 /* Requests further apart than this are not one block. */
 export const REQUEST_BATCH_MS = 60 * 1000;
 /* The longest wait with Undo an application may ask for, in seconds. */
@@ -3082,6 +3088,9 @@ export function requestOf(r, { words, locale } = {}) {
         yes: actOf(r.yes), no: actOf(r.no), more: actOf(r.more),
         others: (Array.isArray(r.others) ? r.others : []).map(actOf).filter(Boolean).slice(0, 2),
         re: reOf(r.re, say),
+        /* AN AUTONOMY FOR A WHILE (#455): its lines, each ticked at first, and the times it may be given. */
+        lease: r.lease && typeof r.lease === 'object' && strings(r.lease.lines, 20, 200).length ? { lines: strings(r.lease.lines, 20, 200),
+            minutes: [...new Set((Array.isArray(r.lease.minutes) ? r.lease.minutes : []).filter((m) => Number.isInteger(m) && m > 0 && m <= 1440))].slice(0, 6) } : null,
         hold: Number.isFinite(r.hold) ? Math.max(0, Math.min(REQUEST_HOLD_MAX, r.hold)) : 0,
         state: s ? { decision: s.decision === 'yes' || s.decision === 'no' ? s.decision : 'ended', at: typeof s.at === 'string' ? s.at : '', text: cut(say(s.text), 160) } : null,
     };
@@ -3094,21 +3103,26 @@ const requestOpen = new Map();
 const requestLive = new Map();
 const requestKey = (r) => r.yes?.id ?? r.no?.id ?? `t:${r.title}`;
 let requestSteps = null;
-const requestAct = (ctx, id) => { try { ctx.act?.(id); } catch { /* the application's business */ } };
+const requestAct = (ctx, id, choice) => { try { ctx.act?.(id, choice); } catch { /* the application's business */ } };
+/* What the person kept of an autonomy's card: the lines left ticked, the time picked (the longest, at first). */
+const requestPick = new Map();
+const pickOf = (r) => { const p = requestPick.get(requestKey(r)) ?? { off: new Set(), minutes: r.lease.minutes.at(-1) }; requestPick.set(requestKey(r), p); return p; };
+const choiceOf = (r) => { if (!r.lease) return undefined; const p = pickOf(r); return { lines: r.lease.lines.map((_, i) => i).filter((i) => !p.off.has(i)), ...(p.minutes ? { minutes: p.minutes } : {}) }; };
 /* Its button pressed: gone (the application answers with a state), its buttons off meanwhile. */
-function requestDone(key, ctx, id, decision) {
+function requestDone(key, ctx, id, decision, choice) {
     requestGone.set(key, decision);
     setTimeout(() => { if (requestGone.get(key) === decision) { requestGone.delete(key); requestLive.get(key)?.(); } }, REQUEST_GONE_MS);
-    requestAct(ctx, id);
+    requestAct(ctx, id, choice);
     requestLive.get(key)?.();
 }
 /* Accepted: at once, or after its hold, Undo meanwhile. `batch`: the block it was accepted with. */
 function requestYes(r, ctx, batch = '', choice = r.yes) {
     const key = requestKey(r);
     if (!choice || requestHolds.has(key) || requestGone.has(key)) return;
-    if (!r.hold) { requestDone(key, ctx, choice.id, 'yes'); return; }
+    const picked = choice === r.yes ? choiceOf(r) : undefined;
+    if (!r.hold) { requestDone(key, ctx, choice.id, 'yes', picked); return; }
     const ms = r.hold * 1000;
-    const timer = setTimeout(() => { requestHolds.delete(key); requestDone(key, ctx, choice.id, 'yes'); if (batch) requestLive.get(batch)?.(); }, ms);
+    const timer = setTimeout(() => { requestHolds.delete(key); requestDone(key, ctx, choice.id, 'yes', picked); if (batch) requestLive.get(batch)?.(); }, ms);
     requestHolds.set(key, { until: Date.now() + ms, ms, timer, batch, label: choice.label });
     requestLive.get(key)?.();
     if (batch) requestLive.get(batch)?.();
@@ -3163,6 +3177,25 @@ function requestBody(r, words, whole) {
     if (r.why) body.append(el('p', 'parley-request-why', said(words, 'request-why', { why: r.why })));
     if (whole && r.detail) body.append(el('p', 'parley-request-detail', r.detail));
     return body;
+}
+/* An autonomy's lines, each a box to untick, and its times: what Accept gives. */
+function leaseFields(r, words, repaint) {
+    const p = pickOf(r);
+    const box = el('div', 'parley-request-lease');
+    const lines = el('fieldset', 'parley-request-lease-lines'); lines.append(el('legend', '', said(words, 'request-lease-lines')));
+    r.lease.lines.forEach((text, i) => {
+        const label = el('label', 'parley-request-lease-line'); const tick = el('input'); tick.type = 'checkbox'; tick.checked = !p.off.has(i);
+        tick.addEventListener('change', () => { if (tick.checked) p.off.delete(i); else p.off.add(i); repaint(); });
+        label.append(tick, el('span', '', text)); lines.append(label);
+    });
+    box.append(lines);
+    if (r.lease.minutes.length > 1) {
+        const time = el('div', 'parley-request-lease-time'); time.setAttribute('role', 'group'); time.setAttribute('aria-label', said(words, 'request-lease-time'));
+        time.append(el('span', '', said(words, 'request-lease-time')));
+        for (const m of r.lease.minutes) { const b = button(`${m} min`, 'parley-request-lease-min', () => { p.minutes = m; repaint(); }); b.setAttribute('aria-pressed', String(p.minutes === m)); time.append(b); }
+        box.append(time);
+    }
+    return box;
 }
 /* Decided: one line. */
 function requestDecided(r, words, locale) {
@@ -3234,6 +3267,7 @@ export function requestCard(given, ctx = {}) {
         const parts = [head];
         if (r.re) parts.push(reRow(r.re, ctx, words, r.kind));
         for (const x of r.risk) { const b = el('div', 'parley-request-risk'); b.append(icon('triangle-alert', 'parley-sign'), el('span', '', x)); parts.push(b); }
+        if (r.lease) parts.push(leaseFields(r, words, paint));
         if (open) parts.push(requestBody(r, words, false));
         const h = requestHolds.get(key);
         const gone = requestGone.get(key);
@@ -3254,7 +3288,7 @@ export function requestCard(given, ctx = {}) {
                     acts.append(dots);
                 }
                 if (r.no) { const b = button(r.no.label, 'parley-request-no', () => requestNo(r, ctx)); b.dataset.act = r.no.id; b.disabled = Boolean(gone); acts.append(b); }
-                if (r.yes) { const b = button(r.yes.label, 'parley-request-yes', () => requestYes(r, ctx)); b.dataset.act = r.yes.id; b.disabled = Boolean(gone); acts.append(b); }
+                if (r.yes) { const b = button(r.yes.label, 'parley-request-yes', () => requestYes(r, ctx)); b.dataset.act = r.yes.id; b.disabled = Boolean(gone) || (r.lease !== null && !choiceOf(r).lines.length); acts.append(b); }
                 if (more) acts.append(more);
             }
             if (gone) card.dataset.gone = gone; else delete card.dataset.gone;
@@ -3304,7 +3338,7 @@ export function requestBlock(list, ctx = {}) {
             parts.push(holdBar(h, said(words, 'request-accept-n', { count: held.length }), words, () => { for (const r of held) requestUndo(requestKey(r)); paint(); }));
         } else if (pending.length && ctx.act) {
             const acts = el('div', 'parley-request-acts');
-            const loose = pending.filter((r) => !r.irreversible && r.yes && !requestHolds.has(requestKey(r)));
+            const loose = pending.filter((r) => !r.irreversible && !r.lease && r.yes && !requestHolds.has(requestKey(r)));
             const refusable = pending.filter((r) => r.no && !requestHolds.has(requestKey(r)));
             acts.append(el('span', 'parley-request-grow'));
             if (refusable.length) acts.append(button(said(words, 'request-refuse-all'), 'parley-request-no', () => { for (const r of refusable) requestNo(r, ctx); paint(); }));
@@ -3609,7 +3643,9 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     const pinsMore = el('button', 'parley-pins-more'); pinsMore.type = 'button'; pinsMore.hidden = true; pinsMore.setAttribute('aria-expanded', 'false'); pinsMore.setAttribute('aria-haspopup', 'true');
     const pinsList = el('div', 'parley-pins-list'); pinsList.hidden = true; pinsList.setAttribute('role', 'list'); pinsList.setAttribute('aria-label', said(words, 'pinned'));
     pinsBar.append(pinsNewest, pinsMore, pinsList);
-    const column = el('div', 'parley-column'); column.append(pinsBar, thread, jump);
+    /* AN AUTONOMY RUNNING: how long is left, how many actions were done, and Stop (an action under way finishes). */
+    const leaseBar = el('div', 'parley-lease'); leaseBar.hidden = true; leaseBar.setAttribute('role', 'status');
+    const column = el('div', 'parley-column'); column.append(leaseBar, pinsBar, thread, jump);
     main.append(column, aside);
     /* Quick answers, above the box: one line, the rest one tap away. */
     const quickRow = el('div', 'parley-quick'); quickRow.hidden = true; quickRow.dataset.open = 'false';
@@ -4103,7 +4139,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         return card(f, words, open, size);
     }
     const item0 = (row) => (row.type === 'message' ? row : {});
-    const requestCtx = (row) => ({ act: act ? (id) => act(id, { id: row.id, text: row.text ?? '' }) : null, words, steps, host: root, locale, key: row.key, time: row.time, when: row.when, schemes });
+    const requestCtx = (row) => ({ act: act ? (id, choice) => act(id, { id: row.id, text: row.text ?? '', ...(choice ? { choice } : {}) }) : null, words, steps, host: root, locale, key: row.key, time: row.time, when: row.when, schemes });
     function systemLine(row) {
         const line = el('div', 'parley-system'); line.dataset.from = 'system'; line.dataset.level = row.level; if (row.tone) line.dataset.tone = row.tone; line.dataset.id = row.id;
         if (row.when) line.title = row.when;
@@ -4662,6 +4698,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         viewedAt = Date.now();
         paintReply(v);
         paintPins(v.pins);
+        paintLease(v.lease);
         const small = narrow();
         const older = Number(data?.window?.more) > 0 && typeof data?.window?.before === 'string' ? Number(data.window.more) : 0;
         /* What every row is drawn with (the view, the width, the search): changed, every row is made again. */
@@ -4748,6 +4785,14 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         if (searching) { mark2(moveToLast); moveToLast = false; }
         if (paging) { /* kept where it was, above */ } else if (atBottom && !searching) { bottom(); sticky = true; awayCount = 0; paintJump(); requestAnimationFrame(bottom); } else if (!searching) thread.scrollTop = keep;
         lookSoon();
+    }
+    function paintLease(l) {
+        leaseBar.hidden = !l || l.until <= Date.now();
+        if (leaseBar.hidden) { leaseBar.replaceChildren(); return; }
+        const left = `${Math.max(1, Math.ceil((l.until - Date.now()) / 60_000))} min`;
+        const parts = [icon('hourglass', 'parley-sign'), el('span', 'parley-lease-text', said(words, 'lease-bar', { left, count: l.count }))];
+        if (l.stop && act) { const b = button(said(words, 'lease-stop'), 'parley-lease-stop', () => { b.disabled = true; try { act(l.stop, { id: '', text: '' }); } catch { /* the application's */ } }); b.title = said(words, 'lease-stop-hint'); parts.push(b); }
+        leaseBar.replaceChildren(...parts);
     }
     /* THE PINNED BAR, drawn again only when what is pinned changed. */
     let pinsShown = '';
@@ -4881,7 +4926,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     /* The cursor did not move and nothing small changed: the thread is as drawn, so nothing is worked out again --
        but at least every LOOK_MS, for what time alone changes ("no answer yet", a pulse that grows old). */
     const LOOK_MS = 30_000;
-    const SMALL = ['waiting', 'status', 'unread', 'pulse', 'files', 'altered', 'about', 'pins'];
+    const SMALL = ['waiting', 'status', 'unread', 'pulse', 'files', 'altered', 'about', 'pins', 'lease'];
     const unmoved = (cursor, got) => cursor !== null && got?.since === true && got.cursor === cursor
         && !(Array.isArray(got.messages) && got.messages.length) && !(Array.isArray(got.steps) && got.steps.length)
         && SMALL.every((k) => !Object.hasOwn(got, k) || JSON.stringify(got[k]) === JSON.stringify(latest?.[k]))

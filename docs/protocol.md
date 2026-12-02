@@ -312,12 +312,12 @@ A line may carry `request`: an act of the application's that waits for the
 person (a mail to send, an appointment to move, a file to delete), said as
 what will happen rather than as a technical line. Plain data, never markup:
 
-    request: {kind: "mail"|"calendar"|"contacts"|"files"|"terminal"|"browser"|"screen"|"device"|"git"|"other",
+    request: {kind: "mail"|"calendar"|"contacts"|"files"|"terminal"|"browser"|"screen"|"device"|"git"|"lease"|"other",
               title, sub?, risk?: [text], facts?: [[label, text | [{text, ext?}]]],
               before?: [text], after?: [text], quote?, code?, why?, detail?,
               irreversible?, yes?: {id, label}, no?: {id, label}, more?: {id, label}, others?: [{id, label}],
               hold?: seconds, state?: {decision: "yes"|"no"|"ended", at?, text?},
-              re?: {ref, label, note?, lead?}}
+              re?: {ref, label, note?, lead?}, lease?: {lines: [text], minutes: [n]}}
 
 - Folded: its icon, `title` (one sentence: the act and its object), `sub`
   (one or two key facts), each `risk` in an amber band, then See all,
@@ -340,6 +340,13 @@ what will happen rather than as a technical line. Plain data, never markup:
   declared (`schemes`, below), else `openRef(ref, label)` given to
   `requestCard`; neither, the chip is dashed and opens nothing. The tap
   does not unfold the card. Shown folded, unfolded and in See all.
+- `lease` (#455): an autonomy for a while. Its `lines`, each a box
+  ticked at first, and its `minutes`, one pressed (the last, at first):
+  Accept calls `act(yes.id, {lines: [indexes kept], minutes})` (the line's
+  `act(id, line)` in `mount`: `line.choice`); none kept, Accept is off.
+  Never in Accept all. Running, the application gives `data.lease`
+  ({until, count, stop?}): a bar above the thread, its time left, its
+  count, and Stop (`act(stop)`).
 - `state`: decided; the card folds to one line ("✓ Accepted · title",
   "× Refused · title", or `state.text`), with the time of `at`.
 - Requests still waiting, within a minute of each other, are one block, a line each ("See"
