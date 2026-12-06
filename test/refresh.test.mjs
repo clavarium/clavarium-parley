@@ -170,3 +170,18 @@ test('a new message leaves every other row the very same node: the reader stays 
     await Promise.all([handle.refresh(), handle.refresh(), handle.refresh()]);
     assert.equal(h.reads - reads, 2, 'the one running, then one for all who asked meanwhile');
 });
+
+test('the button to the newest comes as the reader goes up, step by step from the very bottom, and goes when they are back', async (t) => {
+    const h = host(30);
+    const { root, thread } = await mounted(t, h);
+    const jump = root.querySelector('.parley-jump');
+    const at = (away) => { thread.scrollHeight = 100_000; thread.clientHeight = 500; thread.scrollTop = 100_000 - 500 - away; thread.dispatchEvent({ type: 'scroll', bubbles: false }); };
+    at(0);
+    assert.equal(jump.hidden, true, 'at the newest: no button');
+    at(20); at(60);
+    assert.equal(jump.hidden, true, 'a few lines up: still near enough');
+    at(200); at(600); at(1200);
+    assert.equal(jump.hidden, false, 'far up, though it came there by small steps (a finger, a slow wheel)');
+    at(10);
+    assert.equal(jump.hidden, true, 'back at the newest: gone');
+});

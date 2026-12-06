@@ -4906,7 +4906,9 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     };
     thread.addEventListener('scroll', lookSoon, { passive: true });
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', lookSoon);
-    thread.addEventListener('scroll', () => { const was = sticky; sticky = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40; if (sticky) awayCount = 0; if (was !== sticky || sticky) paintJump(); }, { passive: true });
+    /* Painted at every move, not only when `sticky` turns: it turns within 40 px of the newest, still too near for the
+       button, and a reader going further up (a finger, a wheel, slowly or in one throw) would never see it come. */
+    thread.addEventListener('scroll', () => { sticky = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40; if (sticky) awayCount = 0; paintJump(); }, { passive: true });
     /* The page around it settles (fonts, a keyboard, a turned phone): the newest stays in sight. */
     const settle = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (sticky) bottom(); }) : null;
     settle?.observe(thread);
