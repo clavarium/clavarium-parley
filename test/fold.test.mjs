@@ -106,3 +106,16 @@ test('a message that would look the same folded never waits (no short version, n
     await handle.refresh(); await settle();
     assert.equal(root.querySelector('.parley-fold'), null, 'no "folds soon" bar');
 });
+
+test('a message followed by a question, both of its latest turn, comes whole: never folded under its question (08-12)', async (t) => {
+    const { root, handle, messages } = await opened(t);
+    layout(root, {});
+    messages.push({ from: 'agent', id: 'q', at: at(1), kind: 'ask', text: 'Which one?', choices: ['A', 'B'] });
+    handle.refresh(); await settle(); await settle();
+    assert.ok(whole(root), 'the message before its question, whole');
+    /* once the person answered, a later turn may fold it again (the rule of the newest stays) */
+    messages.push({ from: 'person', id: 'p', at: at(2), kind: 'say', text: 'A' });
+    messages.push({ from: 'agent', id: 'n', at: at(3), kind: 'say', text: 'Done.' });
+    handle.refresh(); await settle(); await settle();
+    assert.ok(root.querySelector('.parley-said[data-id="n"]'), 'the new turn drawn');
+});

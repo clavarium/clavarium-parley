@@ -921,6 +921,13 @@ export function view(data, { words = {}, view: as = 'simple', now = Date.now(), 
     const doneEnd = doneStatus !== null && lastEvent <= doneStatus;
     /* The newest message of the agent: never folded, so that nothing seems left below it. */
     const newestAgent = [...messages].reverse().find((m) => m.from !== 'person' && m.from !== 'system')?.id;
+    /* ITS LATEST TURN (08-12, the owner: « a message followed by a question comes folded »): every message of the agent
+       since the person's last one is whole too -- a message and the question after it are read together. */
+    const lastPerson = messages.map((m) => m.from).lastIndexOf('person');
+    const turnOf = messages.slice(lastPerson + 1).filter((m) => m.from !== 'person' && m.from !== 'system');
+    /* only when that turn ends on a question waiting for an answer: what leads to it is read with it (a turn of
+       plain messages keeps the rule of #87: one pushed up folds once seen and gone) */
+    const latestTurn = new Set(turnOf.some((m) => m.kind === 'ask' && openQuestion(m, answered)) ? turnOf.map((m) => m.id) : []);
     /* An answer whose question is the agent's message just before it needs no quote: the question is in sight. */
     const justBefore = (m) => { const i = all.indexOf(m); for (let k = i - 1; k >= 0; k--) { const x = all[k]; if (x.from === 'system') continue; if (x.from === 'person') continue; return x.id === m.answers; } return false; };
     const items = messages.map((m) => {
@@ -956,6 +963,7 @@ export function view(data, { words = {}, view: as = 'simple', now = Date.now(), 
             reaction: !person && m.reaction && typeof m.reaction.id === 'string' ? m.reaction.id : '',
             pinned: pinned.has(String(m.id ?? '')),
             last: !person && m.id === newestAgent,
+            turn: !person && latestTurn.has(m.id),
             decide: false,
             dictated: person && m.via === 'voice',
             /* Said by another speaker of the person's side (a voice box, #215), by its name of the moment. */
@@ -4117,7 +4125,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         /* A question is never folded; the detailed view and a search unfold everything. */
         /* Nor is the newest message of the agent: nothing seems left below it, nothing to scroll for. */
         /* Nor a pinned one (20-11, the owner: pinned is kept to be read). */
-        if (item.kind === 'ask' || item.last || item.pinned || v.view === 'detailed' || searching || foldWait.has(item.id)) return item.short ? [shortLine(), whole2()] : [whole2()];
+        if (item.kind === 'ask' || item.last || item.turn || item.pinned || v.view === 'detailed' || searching || foldWait.has(item.id)) return item.short ? [shortLine(), whole2()] : [whole2()];
         const isOpen = expanded.has(item.id);
         if (item.short) {
             if (isOpen) return [shortLine(), whole2(), more('see-details', true)];
