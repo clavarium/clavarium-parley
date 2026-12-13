@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.17.108';
+export const VERSION = '0.17.109-next.1';
 /* A message may be long: the screen folds it, and shows its short version first. */
 export const TEXT_MAX = 16000;
 /* Its short version: a title of one or two lines. */
@@ -671,7 +671,7 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
 
 /* ---- MCP ---- */
 /* How an agent is asked to write, in every text it reads: the screen renders Markdown. */
-export const WRITING = 'The chat renders Markdown: write as you do in your terminal -- short lists, a bold label per point, one idea per line, a heading or a short title when long, one key sentence in a "> [!IMPORTANT]" block (an action, a decision, a blocker). Tables, code blocks and mermaid diagrams are shown (numbers: a ```chart, never a mermaid pie); ==text== is highlighted; [ok] [todo] [blocked] [warn] are small badges; a picture from a shared folder is shown where you put it, its text in brackets as its title under it, and pictures on one line side by side: ![Home page, before](/work/before.png) ![Home page, after](/work/after.png).';
+export const WRITING = 'The chat renders Markdown: write as you do in your terminal -- short lists, a bold label per point, one idea per line, a heading or a short title when long, one key sentence in a "> [!IMPORTANT]" block (an action, a decision, a blocker). Tables, code blocks and mermaid diagrams are shown (numbers: a ```chart, never a mermaid pie); ==text== is highlighted; [ok] [todo] [blocked] [warn] are small badges; a picture from a shared folder is shown where you put it, its text in brackets as its title under it, and pictures on one line side by side: ![Home page, before](/work/before.png) ![Home page, after](/work/after.png). A time: always with its zone (09:00 UTC, 2026-12-14T09:00Z): their screen shows it in their own time.';
 /* Formulas, families, zones on pictures: drawn by the screen, and only when the topic calls for them. */
 export const RICH = 'Only when the topic calls for it, never as decoration: a formula as $x^2$, or $$...$$ on lines of its own; an algorithm as short pseudo-code and, if it helps, a mermaid flowchart; a family as a ```family block -- one line per person or couple "A + B", children indented two spaces under them, "(dates)", ", note", an optional first line "# Grandparents | Parents | Children", and at most a few "A ~ B : brothers" for another kind of link; zones on a picture as a ```picture block -- first line ![title](/work/photo.jpg), then one line per zone: a label or ?, x y w h as fractions of the picture from its top left, a short line. [Label](ref) links what the application can open. Ask about one ? at a time: the answer comes back with its zone.';
 /* Charts and result cards: drawn by the screen in its own colours, interactive. */
