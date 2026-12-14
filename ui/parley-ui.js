@@ -310,7 +310,7 @@ export const KEYS = Object.freeze(['send', 'placeholder', 'empty', 'view', 'simp
     'line-topic-request', 'line-topic-notice', 'line-topic-docket-done', 'line-topic-docket-failed', 'line-topic-docket-unhandled', 'line-docket-done', 'line-docket-done-said', 'line-docket-failed', 'line-docket-unhandled', 'line-accepted', 'line-done', 'line-failed', 'line-failed-plain', 'line-refused', 'line-timeout', 'line-withdrawn', 'line-stopped', 'line-handled',
     'line-flash', 'line-flash-device', 'line-notice', 'line-notice-said', 'line-notice-at', 'notice-later', 'notice-mail-bounced', 'notice-mail-delayed', 'notice-mail-send-failed',
     'notice-mail-later-failed', 'notice-mail-later-unsure', 'notice-mail-later-late', 'notice-mail-sent-late', 'notice-mail-later-draft-kept', 'notice-calendar-declined',
-    'request-re', 'request-re-forward', 'request-re-mail', 'line-re-sent', 'req-lease', 'req-lease-actions', 'request-lease-lines', 'request-lease-time', 'lease-bar', 'lease-stop', 'lease-stop-hint', 'line-lease-end', 'line-lease-kept', 'line-lease-given', 'ref-chip', 'times', 'times-short', 'times-full', 'times-written', 'zone', 'zone-device', 'time-written']);
+    'request-re', 'request-re-forward', 'request-re-mail', 'line-re-sent', 'line-open-mail', 'req-lease', 'req-lease-actions', 'request-lease-lines', 'request-lease-time', 'lease-bar', 'lease-stop', 'lease-stop-hint', 'line-lease-end', 'line-lease-kept', 'line-lease-given', 'ref-chip', 'times', 'times-short', 'times-full', 'times-written', 'zone', 'zone-device', 'time-written']);
 /* THE REACTIONS offered by default, each with its Lucide icon; their words
    are "react-<id>" (shown under the icon) and "react-<id>-hint" (on hover).
    The same ids as REACTIONS of parley-host.mjs, which says which wake. */
@@ -3100,7 +3100,7 @@ export function requestOf(r, { words, locale } = {}) {
         lease: r.lease && typeof r.lease === 'object' && strings(r.lease.lines, 20, 200).length ? { lines: strings(r.lease.lines, 20, 200),
             minutes: [...new Set((Array.isArray(r.lease.minutes) ? r.lease.minutes : []).filter((m) => Number.isInteger(m) && m > 0 && m <= 1440))].slice(0, 6) } : null,
         hold: Number.isFinite(r.hold) ? Math.max(0, Math.min(REQUEST_HOLD_MAX, r.hold)) : 0,
-        state: s ? { decision: s.decision === 'yes' || s.decision === 'no' ? s.decision : 'ended', at: typeof s.at === 'string' ? s.at : '', text: cut(say(s.text), 160) } : null,
+        state: s ? { decision: s.decision === 'yes' || s.decision === 'no' ? s.decision : 'ended', at: typeof s.at === 'string' ? s.at : '', text: cut(say(s.text), 160), re: reOf(s.re, say) } : null,
     };
 }
 /* What the person did that the application has not answered yet, by request: kept while the page is
@@ -3205,12 +3205,13 @@ function leaseFields(r, words, repaint) {
     }
     return box;
 }
-/* Decided: one line. */
-function requestDecided(r, words, locale) {
+/* Decided: one line; what the act made (`state.re`: the mail sent, 14-12), a chip to open it. */
+function requestDecided(r, words, locale, ctx = {}) {
     const line = el('div', 'parley-request-done'); line.dataset.decision = r.state.decision;
     const t = stamp(r.state.at);
     line.append(el('span', 'parley-request-mark', r.state.decision === 'yes' ? '✓' : r.state.decision === 'no' ? '×' : '–'),
         el('span', 'parley-request-done-text', r.state.text || said(words, r.state.decision === 'yes' ? 'request-accepted' : r.state.decision === 'no' ? 'request-refused' : 'request-ended', { title: r.title })));
+    if (r.state.re && (ctx.schemes || typeof ctx.openRef === 'function')) line.append(reRow(r.state.re, ctx, words, r.kind, 'parley-request-done-re'));
     if (t !== null) { const time = el('time', 'parley-request-time', clock(t, locale)); time.title = whole(t, locale); line.append(time); }
     line.title = r.title;
     return line;
@@ -3264,7 +3265,7 @@ export function requestCard(given, ctx = {}) {
     card.dataset.kind = r.kind; card.dataset.key = key;
     if (r.irreversible) card.dataset.irreversible = 'true';
     const paint = () => {
-        if (r.state) { card.dataset.state = r.state.decision; card.replaceChildren(requestDecided(r, words, ctx.locale)); return; }
+        if (r.state) { card.dataset.state = r.state.decision; card.replaceChildren(requestDecided(r, words, ctx.locale, ctx)); return; }
         const open = requestOpen.has(key) ? requestOpen.get(key) : ctx.open === true;
         card.dataset.open = String(open);
         const head = button('', 'parley-request-head', () => { requestOpen.set(key, !open); paint(); ctx.onFold?.(!open); });
@@ -3330,7 +3331,7 @@ export function requestBlock(list, ctx = {}) {
                 parts.push(card);
                 continue;
             }
-            if (r.state) { const c = el('div', 'parley-requests-line'); c.append(requestDecided(r, words, ctx.locale)); parts.push(c); continue; }
+            if (r.state) { const c = el('div', 'parley-requests-line'); c.append(requestDecided(r, words, ctx.locale, ctx)); parts.push(c); continue; }
             const line = el('div', 'parley-requests-line'); line.dataset.kind = r.kind; if (r.irreversible) line.dataset.irreversible = 'true';
             line.append(requestIcon(r.kind), el('span', 'parley-requests-title', r.title));
             if (r.irreversible) line.append(el('span', 'parley-requests-tag', said(words, 'request-irreversible')));

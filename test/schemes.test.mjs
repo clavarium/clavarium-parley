@@ -14,11 +14,11 @@ const en = texts('en');
 const REF = 'mail:work/CAF12%40mail.example.com?in=INBOX&uid=42';
 const all = (node) => { const out = []; const walk = (n) => { for (const c of n.children ?? []) { out.push(c); walk(c); } }; walk(node); return out; };
 
-async function shown(t, messages, schemes) {
+async function shown(t, messages, schemes, words = en) {
     const leave = fakePage();
     const root = document.createElement('div');
     document.body.append(root);
-    const handle = mount(root, { load: async () => ({ messages }), send: async () => {}, words: en, every: 0, touch: false, markdown: true, schemes, act: () => {} });
+    const handle = mount(root, { load: async () => ({ messages }), send: async () => {}, words, every: 0, touch: false, markdown: true, schemes, act: () => {} });
     t.after(() => { handle.destroy(); leave(); });
     await settle(); await settle();
     return root;
@@ -108,8 +108,37 @@ test('in the thread: a request\'s chip and a line\'s chip (the mail that came ba
     assert.equal(root.querySelector('.parley-line-re').querySelector('.parley-request-re-lead').textContent, 'the mail sent');
 });
 
+/* THE MAIL SENT (14-12): the line that says a mail was sent carries a chip to open it, in the reader's words. */
+test('the line of a mail sent: an "Open the mail" chip, in the reader\'s words, that opens it', async (t) => {
+    const opened = [];
+    const re = { ref: 'mail:work/sent%40example.com', label: { k: 'line-open-mail', t: 'Open the mail' } };
+    const root = await shown(t, [{ from: 'system', id: 'l1', at: at(0), text: { k: 'line-done', v: { verb: 'mail.send' }, t: 'Done: mail.send' }, level: 'news', actions: [], re }],
+        { mail: { icon: 'mail', open: (ref, label) => opened.push([ref, label]) } }, texts('fr'));
+    const chip = root.querySelector('.parley-line-re')?.querySelector('.parley-refchip');
+    assert.ok(chip, 'a chip on the line');
+    assert.equal(chip.querySelector('.parley-refchip-text').textContent, 'Ouvrir le mail');
+    chip.click();
+    assert.deepEqual(opened, [['mail:work/sent%40example.com', 'Ouvrir le mail']]);
+});
+
+test('a request decided with what it made (state.re, the mail sent): its one line has the chip that opens it', async (t) => {
+    const opened = [];
+    const re = { ref: 'mail:work/sent%40example.com', label: { k: 'line-open-mail', t: 'Open the mail' } };
+    const request = { kind: 'mail', title: 'Send to Plumber: Leak', yes: { id: 'allow:1', label: 'Send' }, state: { decision: 'yes', at: at(1), re } };
+    const root = await shown(t, [{ from: 'system', id: 'l1', at: at(0), text: 'mail.send', level: 'needs-you', actions: [], request }],
+        { mail: { icon: 'mail', open: (ref) => opened.push(ref) } });
+    const line = root.querySelector('.parley-request-done');
+    assert.ok(line, 'decided: one line');
+    const chip = line.querySelector('.parley-request-done-re')?.querySelector('.parley-refchip');
+    assert.equal(chip.querySelector('.parley-refchip-text').textContent, 'Open the mail');
+    chip.click();
+    assert.deepEqual(opened, ['mail:work/sent%40example.com']);
+    assert.equal(requestOf({ title: 'x', state: { decision: 'yes' } }).state.re, null, 'none given: none');
+    assert.equal(requestOf({ title: 'x', state: { decision: 'yes', re: { ref: 'mail:a b' } } }).state.re, null);
+});
+
 test('its words are in both dictionaries', () => {
-    for (const lang of ['en', 'fr']) for (const key of ['request-re', 'request-re-forward', 'request-re-mail', 'line-re-sent', 'ref-chip']) {
+    for (const lang of ['en', 'fr']) for (const key of ['request-re', 'request-re-forward', 'request-re-mail', 'line-re-sent', 'line-open-mail', 'ref-chip']) {
         assert.ok(KEYS.includes(key), key);
         assert.equal(typeof texts(lang)[key], 'string', `${lang} ${key}`);
     }
