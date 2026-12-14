@@ -152,3 +152,29 @@ test('the screen: one short line in the thread where the history changed, two si
     assert.equal(rows('fr')[1], `!${texts('fr')['history-changed']}`);
     assert.equal(view({ ...data, altered: undefined }, { words }).rows.filter((r) => r.from === 'system').length, 0);
 });
+
+test('kept: a line of the person gone from the bridge shifts nothing -- what the agent read is read, the newest message too (14-12: "Read it now" stayed on a message answered, an urgent line gave "No new message")', (t) => {
+    const { chat, host, agent, rewrite } = setup(t);
+    host().say('one'); agent('read');
+    host().say('two'); agent('read');
+    rewrite('to-agent.jsonl', (lines) => lines.slice(1));
+    host().say('three');
+    const unseen = () => host().read().messages.filter((m) => m.from === 'person' && m.seen === false).map((m) => m.text);
+    /* Not read yet: the newest one, and only it, waits. */
+    assert.deepEqual(unseen(), ['three']);
+    assert.equal(host().unread(), 1);
+    /* The agent gets it (it got "No new message"). */
+    const got = run(['read'], { env: { PARLEY_DIR: '' }, cwd: join(chat, '..') });
+    assert.match(got.out, /Message: three/);
+    assert.deepEqual(unseen(), []);
+    assert.equal(host().unread(), 0);
+    /* The page's look since its cursor says the same. */
+    const first = host().read({ last: 50 });
+    host().say('four');
+    assert.deepEqual(host().read({ last: 50, since: first.cursor }).messages.filter((m) => m.seen === false).map((m) => m.text), ['four']);
+    const before = host().read({ last: 50 });
+    agent('read');
+    const after = host().read({ last: 50, since: before.cursor });
+    assert.deepEqual(after.messages.filter((m) => m.from === 'person').map((m) => [m.text, m.seen]), [['four', true]]);
+    assert.equal(after.unread, 0);
+});

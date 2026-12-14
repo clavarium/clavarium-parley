@@ -215,6 +215,7 @@ export function cited(text) {
 const parsed = (line) => { try { const j = JSON.parse(line); return j && typeof j === 'object' && !Array.isArray(j) ? j : undefined; } catch { return undefined; } };
 
 /* How many whole lines the agent has read, as it wrote it. */
+function readText(dir) { try { return readFileSync(`${dir}/read.json`, 'utf8'); } catch { return ''; } }
 function readCount(dir) { try { return Math.max(0, Number(JSON.parse(readFileSync(`${dir}/read.json`, 'utf8')).lines) || 0); } catch { return 0; } }
 /* When the agent read, as it wrote it: [{ lines, at }], oldest first. */
 function readTimes(dir) { try { const r = JSON.parse(readFileSync(`${dir}/read.json`, 'utf8')).reads; return Array.isArray(r) ? r.filter((x) => x && Number.isInteger(x.lines) && typeof x.at === 'string') : []; } catch { return []; } }
@@ -834,7 +835,21 @@ export class Parley {
     }
 
     /* How many messages of the person the agent has not read. */
-    unread() { return Math.max(0, (this.#keep ? this.#sync('to-agent.jsonl').length : lineCount(`${this.#dir}/to-agent.jsonl`)) + this.#archived('to-agent.jsonl') - readCount(this.#dir)); }
+    unread() { const n = this.#raw('to-agent.jsonl').length + this.#archived('to-agent.jsonl'); return Math.max(0, n - this.#readTo(n)); }
+    /* HOW MANY LINES OF THE THREAD THE AGENT READ (14-12, a conversation in use: its newest message kept "Read it now" once
+       answered, and the urgent line gave it "No new message"). read.json counts the lines of the bridge file; with
+       a keep folder, the thread is the copy, whose lines need not be the bridge's one for one (a line of theirs gone
+       from the bridge): counted as it is, the newest messages stayed unread for good. Where the agent says the last
+       line it read (`last`, its id), it read up to that line here; else its count, as before. `n`: the lines here. */
+    #readTo(n, text = readText(this.#dir)) {
+        let r = null;
+        try { r = JSON.parse(text); } catch { return 0; }
+        const lines = Math.max(0, Number(r?.lines) || 0);
+        if (typeof r?.last !== 'string' || !r.last) return lines;
+        const cur = this.#raw('to-agent.jsonl');
+        const at = cur.findLastIndex((m) => m && m.id === r.last);
+        return at < 0 ? lines : n - cur.length + at + 1;
+    }
 
     /* The lines of one side, parsed in place (see wholeLines): the copy kept, with a keep
        folder; the bridge file, without. Their places are what a cursor counts. With them, their
@@ -879,7 +894,7 @@ export class Parley {
             const bulk = s.fromN === 0 && s.toN === 0;
             /* What the volumes not read left standing: taken in first, shown nowhere. */
             if (bulk && v0 > 0) this.#ghosts(s, jsonOf(carryPath(root, vols[v0 - 1])));
-            this.#readsOf(s, readText, s.toBase + to.list.length);
+            this.#readsOf(s, readText, s.toBase + to.list.length, this.#readTo(s.toBase + to.list.length, readText));
             for (let i = s.fromN; i < from.list.length; i += 1) this.#agentLine(s, from.list[i], s.fromBase + i, bulk);
             for (let i = s.toN; i < to.list.length; i += 1) this.#personLine(s, to.list[i], s.toBase + i, bulk);
             s.fromN = from.list.length; s.toN = to.list.length;
@@ -1120,15 +1135,18 @@ export class Parley {
     /* What the agent read (read.json): how far, and when. A message of the person is `seen` below
        that line; when the count or the reads moved, those whose `seen` or `seenAt` changed are
        made again, and the reactions whose `seen` changed. */
-    #readsOf(s, text, toN) {
-        const moved = text !== s.readText;
+    #readsOf(s, text, toN, readTo) {
+        const moved = text !== s.readText || readTo !== s.readCount;
         if (moved) {
             s.readText = text;
-            s.readCount = (() => { try { return Math.max(0, Number(JSON.parse(text).lines) || 0); } catch { return 0; } })();
+            s.readCount = readTo;
+            const lines = (() => { try { return Math.max(0, Number(JSON.parse(text).lines) || 0); } catch { return 0; } })();
             const reads = (() => { try { const r = JSON.parse(text).reads; return Array.isArray(r) ? r.filter((x) => x && Number.isInteger(x.lines) && typeof x.at === 'string') : []; } catch { return []; } })();
-            /* The first read that reached line i is the first whose running highest count is above i. */
+            /* The first read that reached line i is the first whose running highest count is above i -- its counts,
+               the bridge's, moved as far as the last line read is from its count here. */
+            const shift = readTo - lines;
             let top = -Infinity;
-            s.reachTop = reads.map((r) => (top = Math.max(top, r.lines)));
+            s.reachTop = reads.map((r) => (top = Math.max(top, r.lines + shift)));
             s.reachAt = reads.map((r) => r.at);
         }
         const B = Math.min(s.readCount, toN);
@@ -1236,8 +1254,9 @@ export class Parley {
         /* Nothing written on either side, nothing read since the cursor: nothing to go through. */
         if (o?.since !== undefined && o.since !== null) {
             const toN = this.#raw('to-agent.jsonl').length + this.#archived('to-agent.jsonl');
-            const now = `${this.#raw('from-agent.jsonl').length + this.#archived('from-agent.jsonl')}.${toN}.${Math.min(readCount(this.#dir), toN)}`;
-            if (String(o.since) === now) return { since: true, messages: [], steps: [], unread: Math.max(0, toN - readCount(this.#dir)), pulse: pulseOf(this.#dir, this.#now()), ...(this.#keep ? { altered: this.#altered() } : {}), cursor: now };
+            const readN = this.#readTo(toN);
+            const now = `${this.#raw('from-agent.jsonl').length + this.#archived('from-agent.jsonl')}.${toN}.${Math.min(readN, toN)}`;
+            if (String(o.since) === now) return { since: true, messages: [], steps: [], unread: Math.max(0, toN - readN), pulse: pulseOf(this.#dir, this.#now()), ...(this.#keep ? { altered: this.#altered() } : {}), cursor: now };
         }
         /* A part further back than what is read: read down to it, then answer (#part says how far). */
         let t = this.#model();
