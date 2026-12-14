@@ -45,6 +45,13 @@ The command finds the folder as git finds a repository: `--dir`, else
 The command ends a read that found something (not an empty poll) with one
 line, `Forgot how to work with them? parley guide`.
 
+`parley VERB --help` (or `parley help VERB`) prints that verb's help -- its usage, then the same text as
+its MCP tool, then examples -- and does nothing else. An option the command does not know is refused
+(exit 64, with a did-you-mean and the verb's usage); `--name=value` is the same as `--name value`; a text
+that starts with `-` comes after `--`; `--to` takes ids comma-separated or the option again. `parley guide`
+ends with what their screen shows (Markdown, pictures, charts, times with their zone). The first plain
+`parley` since the machine started ends with three lines on what the chat can show.
+
 Which form of question, when: one choice for a decision (`choices`); several
 to tick when the person picks which items to do, such as which batches to
 launch (`choices` and `many`, `--pick-many`); no choices for an open question.

@@ -25,6 +25,8 @@ application, any agent that can run a command.
 | `parley status working\|waiting\|done ["note"]` | say where it is |
 | `parley guide` | how to work with the person, in a few lines, for an agent that forgot |
 
+Each verb says how it is used, with what the chat can show: `parley tell --help`.
+
 `parley --help` says all of it to the agent. The same seven verbs are an MCP
 server (`parley-mcp`, or `node server/parley-mcp.mjs --dir FOLDER`) for an
 agent that is given it that way; both write the same files.

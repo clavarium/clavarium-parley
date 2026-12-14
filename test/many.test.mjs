@@ -7,7 +7,7 @@ import { PassThrough } from 'node:stream';
 import { fakePage } from './fake-dom.mjs';
 import { Parley, texts } from '../host/parley-host.mjs';
 import { mount, view, quick, KEYS } from '../ui/parley-ui.js';
-import { run, HELP, GUIDE } from '../bin/parley.mjs';
+import { run, HELP, GUIDE, helpOf } from '../bin/parley.mjs';
 import { bridge, serve, TOOLS, ASKING } from '../server/parley-mcp.mjs';
 
 /* SEVERAL CHOICES TO TICK: `many` on a question, `picked` on its answer. */
@@ -178,8 +178,8 @@ test('the command: --help after a verb is help, an option it does not know is re
     const cmd = (...args) => run(args, { cwd: dir, env: {}, stdin: () => '' });
     for (const verb of ['ask', 'tell', 'doing', 'read', 'show', 'close', 'status']) {
         const r = cmd(verb, '--help');
-        assert.equal(r.code, 0); assert.equal(r.out, `${HELP}\n`);
-        assert.equal(cmd(verb, 'x', '-h').out, `${HELP}\n`);
+        assert.equal(r.code, 0); assert.equal(r.out, helpOf(verb), 'that verb\'s help, not the whole help');
+        assert.equal(cmd(verb, 'x', '-h').out, helpOf(verb));
     }
     assert.match(cmd('ask', '--many', 'Which?', '--choice', 'A', '--choice', 'B').err, /ask does not know --many/);
     assert.match(cmd('tell', '--title', 'T', 'text').err, /tell does not know --title/);

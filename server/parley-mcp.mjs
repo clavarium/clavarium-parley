@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.17.109-next.1';
+export const VERSION = '0.17.109-next.2';
 /* A message may be long: the screen folds it, and shows its short version first. */
 export const TEXT_MAX = 16000;
 /* Its short version: a title of one or two lines. */
@@ -681,34 +681,141 @@ export const SHORTER = 'For anything longer than a few lines, give a short versi
 /* Which form of question, when: one line an agent keeps. */
 export const ASKING = 'Which form: one choice for a decision; several to tick when they pick which items to do, such as which batches to launch; no choices for an open question; a selector (input) when the answer is a setting -- a slider, a range, a scale, stars, a number, an order, a split, a small table to correct, a date. They can always answer in their own words. Several questions go on one card; steps: true only for long ones. When you do recommend an answer, say which with recommended (a choice, or the value a selector starts at); and when you would reply in their place, suggest that reply: never one you do not stand behind.';
 export const GROUPING = `Several decisions you need at once: ask them together, as one card (${GROUP_MAX} questions at most, never more); each one choice, several to tick, or free.`;
+/* ---- ONE HELP PER VERB ----
+   Each verb's text is said twice, never written twice: joined, its parts are the MCP tool's description;
+   one paragraph each, under its usage lines, they are what `parley VERB --help` prints (13-12: a command-line
+   agent never saw the chat's charts or zones, the MCP one did). `lines`: [usage, what it does] for
+   `parley --help` and the verb's help; `notes`: more for the command; `examples`: shown after its text;
+   `options`: every option the command takes for that verb -- 'value' (once), 'list' (again, or commas for
+   --to), 'flag' -- anything else that looks like an option is refused (bin/parley.mjs), and a test checks each
+   one is in its help and in its MCP tool. `tool`: false for a verb of the command alone. */
+/* The examples, each a few lines: in the verb's help, and in parley --help after the text it shows. */
+export const EXAMPLES = {
+    tell: ['parley tell --short "Disk full: 3 things to do on your side" - <<\'EOF\'', '...the long text, in Markdown...', 'EOF'],
+    many: ['parley ask --pick-many "Which batches do I launch?" --choice "Docket" --choice "Dictation"'],
+    picture: ['parley ask - "My brother" "A cousin" <<\'EOF\'', 'Who is this, on the right?', '```picture', '![Wedding, 1952](/work/albums/wedding-1952.jpg)', '[Anna](app:people/12)   0.20 0.30 0.18 0.36  the bride', '?                       0.69 0.33 0.19 0.34', '```', 'EOF'],
+    group: ['parley ask --short "Three decisions" --group - <<\'EOF\'',
+        '{"questions": [{"id": "when", "label": "When", "question": "Deploy now?", "choices": ["Now", "Tomorrow"]},',
+        ' {"id": "which", "label": "Batches", "question": "Which batches next?", "choices": ["A", "B"], "many": true},',
+        ' {"id": "note", "label": "Note", "question": "Anything I must know first?"}]}', 'EOF'],
+    show: ['parley show before.png="Home page, before" after.png="Home page, after" "The new header"'],
+};
+const ROOM_NOTE = '--room ID [--re MSG]: in a room you are in, answering its message MSG.';
+const SUGGEST_NOTE = '--suggest "reply": only when you would answer in their place: the reply you suggest, greyed in their box, theirs with Tab or a touch.';
+export const VERBS = {
+    read: {
+        lines: [
+            ['parley read', 'read what they wrote since you last read (answers and the files they attached included), and your questions still open'],
+            ['parley read --last 100', 'the end of the exchange, both sides, oldest first (or --days 2): to pick up the thread after a restart; it ends with how to read what came before: parley read --before ID (as far back as needed); the messages pinned come first'],
+            ['parley read --all', `the newest ${ALL_ENTRIES} messages of the exchange`],
+        ],
+        notes: [`--last N: ${LAST_MAX} at most. --last or --days, not both; --before ID with either.`],
+        parts: ['Read what was written to you since you last read: new instructions, answers to your questions, files they attached, their reactions to your messages (only "go ahead" authorizes what a message proposes; "stop" means stop now), and the questions still open with their ids. A message they dictated is said so: it may hold recognition mistakes. Call it when you are told a message arrived, and before you finish a task. After a restart, to pick up the thread: last (the newest messages, both sides, oldest first) or days, the pinned messages first; it says how to read further back (before: the id it gives). The exchange is kept whole: read back as far as you need. Each message comes with its id: what a card or a reply can point to.'],
+        options: { '--last': 'value', '--days': 'value', '--before': 'value', '--all': 'flag' },
+    },
+    tell: {
+        lines: [['parley tell [--short "title"] [--to ID,ID] [--room ID [--re MSG]] "text"', 'tell them something; --to: voice boxes that say it aloud; --room: in a room you are in']],
+        notes: ['The text from standard input: parley tell - <<\'EOF\' ... EOF.', '--to ID,ID: the ids of voice boxes (commas, or --to again); the text alone is said.', ROOM_NOTE, '--forward MSG, with --room and --to (AIs of the room): hand that room message on, as it is.', SUGGEST_NOTE],
+        parts: ['Tell the person you work for something: where you are, what you did, what you found. They read it on their own screen, not in this terminal. It does not wait for an answer.', WRITING, SHORTER, RICH, CHARTS],
+        examples: EXAMPLES.tell,
+        options: { '--short': 'value', '--suggest': 'value', '--to': 'list', '--room': 'value', '--re': 'value', '--forward': 'value' },
+    },
+    ask: {
+        lines: [
+            ['parley ask [--short "title"] [--pick-many] "question" [--choice "answer" ...]', 'ask them something; give the answers they can pick when you can, each with --choice (the question first; "-" for the question read from standard input); --pick-many: they may tick several; --recommend "answer": the choice you recommend, only when you do (marked Recommended on their screen; they decide)'],
+            ['parley ask [--short "title"] "question" "answer" "answer"', 'the same, the answers as words after the question (with --short: its title, then the question or -, then the answers)'],
+            ['parley ask [--short "title"] --group - <<\'EOF\' ... EOF', `several questions at once, one card, one Send: JSON on standard input, {"question": "intro, optional", "questions": [{"id", "label", "question", "choices"?, "many"?}]}, ${GROUP_MAX} at most (a question may carry an "input" selector instead of choices: slider, range, scale, stars, number, rank, split, table, date, time, datetime, text, yesno; "steps": true for long ones; "recommended": the choice you recommend, or in "input" the value its selector starts at)`],
+        ],
+        notes: ['On the command line: many is --pick-many, choices --choice (again for each), recommended --recommend, questions --group -.', '--to ID,ID: voice boxes to ask it aloud on (the box listens after). ' + ROOM_NOTE, SUGGEST_NOTE],
+        parts: ['Ask the person you work for a question, instead of asking it in the terminal. It does NOT wait: it posts the question and returns at once. Stop or go on with something else; you will be told in the terminal when a message arrives, then call read. A question they answered another way (a message typed later): close it with close.', ASKING, 'Several to tick: many: true.', GROUPING, 'Together: questions, instead of question and choices.', WRITING, RICH, CHARTS],
+        examples: [...EXAMPLES.many, ...EXAMPLES.picture, ...EXAMPLES.group],
+        options: { '--short': 'value', '--pick-many': 'flag', '--group': 'flag', '--choice': 'list', '--recommend': 'list', '--suggest': 'value', '--to': 'list', '--room': 'value', '--re': 'value' },
+    },
+    show: {
+        lines: [
+            ['parley show [--room ID [--to ID] [--re MSG]] path ["note"]', 'point them to a file you made (--room: in a room you are in)'],
+            ['parley show a.png="title" b.png="title" ["note"]', 'several files at once, one gallery, each with its title'],
+        ],
+        notes: ['--to ID,ID, with --room: the members it is for.'],
+        parts: ['Point the person you work for to a file you made (a report, a picture, a page), or to several at once, so that they can open them from their screen.', GALLERY, 'Put them in a folder you share with them.'],
+        /* For the command: a picture may also go inside a message, as the chat shows it. */
+        more: [`In a message (parley tell), instead: ${WRITING}`],
+        examples: EXAMPLES.show,
+        options: { '--room': 'value', '--to': 'list', '--re': 'value' },
+    },
+    close: {
+        lines: [['parley close ID "answer"', 'close a question of yours they answered another way (a message typed later), saying the answer you understood; ID as read shows it']],
+        parts: ['Close a question of yours that they answered another way (in a message typed later, not with its buttons), saying the answer you understood. Their screen shows it; they may still correct it. The id is the one read shows.'],
+        options: {},
+    },
+    doing: {
+        lines: [['parley doing [--to ID,ID] [--room ID] "text"', 'say in one short line what you are doing now, each time you move to something new: "reading the 12 recordings"']],
+        notes: ['--to ID,ID: voice boxes to say it aloud on at once; --room ID: show it in a room you are in.'],
+        parts: ['Say in one short line what you are doing right now ("reading the 12 recordings", "running the tests"), each time you move to something new. Their screen shows it while you work, and keeps what came before. It does not wait.'],
+        options: { '--to': 'list', '--room': 'value' },
+    },
+    status: {
+        lines: [[`parley status ${STATES.join('|')} ["note"]`, 'say where you are: working when you start, or while a job runs in the background (it will call you back; say what runs with doing); done when you stop, nothing still runs and they have nothing to do; waiting only when you need their answer or action']],
+        parts: ['Say in one word where you are, so that their screen shows it: "working" when you start; "done" when you stop and they have nothing to do; "waiting" only when you need their answer or action (it puts them on alert).'],
+        options: {},
+    },
+    pin: {
+        lines: [['parley pin ID [--off]', `pin a message of the exchange (yours or theirs), ID as read shows it: it stays at the top of their chat and read --last gives it again after a restart -- a decision, a rule, a useful link; ${PINS_MAX} at most (the oldest leaves); --off unpins it`]],
+        parts: [`Pin a message of the exchange (yours or theirs) so it stays at the top of their chat and is read again to you after a restart: a decision, a rule, a useful link. ${PINS_MAX} at most; off: true unpins.`],
+        options: { '--off': 'flag' },
+    },
+    forget: {
+        lines: [['parley forget NAME', 'forget a short-lived secret they pasted in the chat, once you are done with it (at /run/secrets/NAME): the parloir drops it at once']],
+        parts: ['Forget a short-lived secret the person pasted in the chat, once you are done with it: the parloir drops it from its store and the machine at once, before its few minutes are up. The name is the one read shows, at /run/secrets/<name>. It clears itself anyway if you do not.'],
+        options: {},
+    },
+    guide: {
+        tool: false,
+        lines: [['parley guide', 'how to work with them, in a few lines: when you forgot']],
+        parts: ['How to work with the person you work for, in a few lines, and what their screen shows: what an agent comes back to when it forgot. It needs no chat.'],
+        options: {},
+    },
+    pulse: {
+        tool: false,
+        lines: [['parley pulse [--end [--stop-check]]', 'for the hooks of your tool, not for you: it acts, or its turn ended; prints nothing (--stop-check: Claude Code\'s Stop hook)']],
+        parts: ['For the hooks of an agent\'s tool: at each action, parley pulse; when its turn ends, parley pulse --end (with --stop-check in Claude Code\'s Stop hook, the hook\'s input on standard input). It prints nothing: the exit code alone says what went wrong.'],
+        options: { '--end': 'flag', '--stop-check': 'flag' },
+    },
+};
+for (const v of Object.values(VERBS)) v.text = v.parts.join(' ');
+/* What the chat can show, in three lines: said once a session by the command (bin/parley.mjs). */
+export const DIGEST = `About parley: their screen shows Markdown (lists, tables, "> [!IMPORTANT]"), pictures of /work in a message,
+\`\`\`chart and \`\`\`cards blocks, mermaid, formulas; a time always with its zone (09:00 UTC): they see it in their own time.
+Each verb has its own help: parley tell --help, parley ask --help, parley show --help; how to work with them: parley guide. (Said once.)`;
 export const TOOLS = [
-    { name: 'tell', description: `Tell the person you work for something: where you are, what you did, what you found. They read it on their own screen, not in this terminal. It does not wait for an answer. ${WRITING} ${SHORTER} ${RICH} ${CHARTS}`,
+    { name: 'tell', description: VERBS.tell.text,
         inputSchema: { type: 'object', properties: { text: { type: 'string', description: 'What to tell them, in Markdown.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to answer there (a message from a room gives it); without it, your words stay in your own thread.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer (given as "its message there").' }, forward: { type: 'string', description: 'Optional, with room and to (AIs of the room): hand that room message on, as it is, to them (its id); text may then be left empty.' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: the ids of voice boxes that say it aloud (a message from one gives its id). The text alone is said: never put their names in it to address them.' }, short: { type: 'string', description: 'Optional, for a long text: its title, one or two lines.' }, suggest: { type: 'string', description: 'Optional, only when you would answer in their place: the reply you suggest, in their words and language (one to three lines). It is shown greyed in their box; one key (Tab) or one touch makes it theirs, to send or change.' } }, required: ['text'] } },
-    { name: 'ask', description: `Ask the person you work for a question, instead of asking it in the terminal. It does NOT wait: it posts the question and returns at once. Stop or go on with something else; you will be told in the terminal when a message arrives, then call read. A question they answered another way (a message typed later): close it with close. ${ASKING} Several to tick: many: true. ${GROUPING} Together: questions, instead of question and choices. ${WRITING} ${RICH} ${CHARTS}`,
+    { name: 'ask', description: VERBS.ask.text,
         inputSchema: { type: 'object', properties: { room: { type: 'string', description: 'Optional: the id of a room you are in, to answer there (a message from a room gives it); without it, your words stay in your own thread.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer (given as "its message there").' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: voice boxes (their ids) to ask it aloud on; the box listens after for the answer.' }, question: { type: 'string' }, choices: { type: 'array', items: { type: 'string' }, description: 'Optional: the answers they can pick from.' }, many: { type: 'boolean', description: 'Optional, with two choices or more: they may tick several, sent together; read lists those ticked.' },
             questions: { type: 'array', maxItems: GROUP_MAX, description: `Optional: 2 to ${GROUP_MAX} questions asked together, as one card, answered with one Send; read gives each answer by its id. question is then an optional introduction.`,
                 items: { type: 'object', properties: { id: { type: 'string', description: 'Short, letters, digits, - or _: the answer names it.' }, label: { type: 'string', description: 'A word or two for its tab, in their language.' }, question: { type: 'string' }, choices: { type: 'array', items: { type: 'string' } }, many: { type: 'boolean' }, recommended: { description: 'Optional, only when you do recommend one: the choice you recommend, written exactly as in choices (with many: a list). It is marked Recommended on their screen, and ticked first on a card; they decide.' }, input: { type: 'object', description: 'Optional, instead of choices: a selector for the answer. recommended (only when you recommend one): the value it starts at, marked Recommended -- a number; [a, b] for a range; yes or no; for rank, the items in the order you recommend. kind: yesno | slider | number (min, max, step, unit, value, labels: [low end, high end]) | range (same, value: [a, b]) | scale (min, max: whole numbers, 11 steps at most, labels) | stars (max 3-10) | rank (items) | split (items, total: 100 by default, unit) | table (columns, rows, values: rows of cells) | date | time | datetime (value) | text (lines). The answer comes back as plain text.', properties: { kind: { type: 'string' } } } }, required: ['question'] } }, steps: { type: 'boolean', description: 'Optional, with long questions: one at a time, as steps with tabs, instead of all on one card.' }, input: { type: 'object', description: 'Optional, instead of choices: a selector for the answer. kind: yesno | slider | number (min, max, step, unit, value, labels: [low end, high end]) | range (same, value: [a, b]) | scale (min, max: whole numbers, 11 steps at most, labels) | stars (max 3-10) | rank (items) | split (items, total: 100 by default, unit) | table (columns, rows, values: rows of cells) | date | time | datetime (value) | text (lines). The answer comes back as plain text.', properties: { kind: { type: 'string' } } }, short: { type: 'string', description: 'Optional, for a long question: its title, one or two lines.' }, recommended: { description: 'Optional, only when you do recommend one: the choice you recommend, written exactly as in choices (or, with input, the value its selector starts at) (with many: a list). It is marked Recommended on their screen, and ticked first on a card; they decide.' }, suggest: { type: 'string', description: 'Optional, only when you would answer in their place: the reply you suggest, in their words and language (one to three lines). It is shown greyed in their box; one key (Tab) or one touch makes it theirs, to send or change.' } } } },
-    { name: 'show', description: `Point the person you work for to a file you made (a report, a picture, a page), or to several at once, so that they can open them from their screen. ${GALLERY} Put them in a folder you share with them.`,
+    { name: 'show', description: VERBS.show.text,
         inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'The path of one file.' }, files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, title: { type: 'string', description: 'What it is, in their language: "Home page, before".' } }, required: ['path'] }, description: `Several files shown together (${SHOW_MAX} at most), each with its title.` }, paths: { type: 'array', items: { type: 'string' }, description: 'Several files, without titles (prefer files, with titles).' }, note: { type: 'string', description: 'One line on what it is, common to all.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to show it there (its members open it through your conversation).' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional, with room: the members it is for.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer.' } } } },
-    { name: 'read', description: 'Read what was written to you since you last read: new instructions, answers to your questions, files they attached, their reactions to your messages (only "go ahead" authorizes what a message proposes; "stop" means stop now), and the questions still open with their ids. A message they dictated is said so: it may hold recognition mistakes. Call it when you are told a message arrived, and before you finish a task. After a restart, to pick up the thread: last (the newest messages, both sides, oldest first) or days, the pinned messages first; it says how to read further back (before: the id it gives). The exchange is kept whole: read back as far as you need. Each message comes with its id: what a card or a reply can point to.',
+    { name: 'read', description: VERBS.read.text,
         inputSchema: { type: 'object', properties: { last: { type: 'integer', description: `Optional: the newest so many messages of the exchange, both sides (${LAST_MAX} at most).` }, days: { type: 'integer', description: 'Optional: the messages of the last so many days.' }, before: { type: 'string', description: 'Optional, with last or days: the part before this message (the id read gave).' }, all: { type: 'boolean', description: `Optional: the newest ${ALL_ENTRIES} messages of the exchange.` } } } },
-    { name: 'close', description: 'Close a question of yours that they answered another way (in a message typed later, not with its buttons), saying the answer you understood. Their screen shows it; they may still correct it. The id is the one read shows.',
+    { name: 'close', description: VERBS.close.text,
         inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'The id of the question, as read shows it.' }, answer: { type: 'string', description: 'The answer you understood, in one line.' } }, required: ['id', 'answer'] } },
-    { name: 'doing', description: 'Say in one short line what you are doing right now ("reading the 12 recordings", "running the tests"), each time you move to something new. Their screen shows it while you work, and keeps what came before. It does not wait.',
+    { name: 'doing', description: VERBS.doing.text,
         inputSchema: { type: 'object', properties: { text: { type: 'string', description: 'One short line, in their language.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to show it there.' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: voice boxes (their ids) to say it aloud on at once -- when they spoke to you through one: first, in a few words, what you are about to do ("Je regarde ton agenda").' } }, required: ['text'] } },
-    { name: 'status', description: 'Say in one word where you are, so that their screen shows it: "working" when you start; "done" when you stop and they have nothing to do; "waiting" only when you need their answer or action (it puts them on alert).',
+    { name: 'status', description: VERBS.status.text,
         inputSchema: { type: 'object', properties: { state: { type: 'string', enum: STATES }, note: { type: 'string', description: 'Optional: one short line.' } }, required: ['state'] } },
-    { name: 'forget', description: 'Forget a short-lived secret the person pasted in the chat, once you are done with it: the parloir drops it from its store and the machine at once, before its few minutes are up. The name is the one read shows, at /run/secrets/<name>. It clears itself anyway if you do not.',
+    { name: 'forget', description: VERBS.forget.text,
         inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'The secret\'s name, as read shows it (SECRET_ then ten hex).' } }, required: ['name'] } },
-    { name: 'pin', description: `Pin a message of the exchange (yours or theirs) so it stays at the top of their chat and is read again to you after a restart: a decision, a rule, a useful link. ${PINS_MAX} at most; off: true unpins.`,
+    { name: 'pin', description: VERBS.pin.text,
         inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'The id of the message, as read shows it.' }, off: { type: 'boolean', description: 'Optional: true unpins it.' } }, required: ['id'] } },
 ];
 
 export function serve(dir, { input = process.stdin, output = process.stdout } = {}) {
     const verbs = bridge(dir, { how: 'call read', back: (id) => `call read with before: "${id}"` });
+    /* The command's names are taken too (pickMany for many, recommend for recommended): rule 6 of the convention. */
     const call = (name, args = {}) => {
         if (name === 'tell') return verbs.tell(args.text, { short: args.short, suggest: args.suggest, to: args.to, room: args.room, re: args.re, forward: args.forward });
-        if (name === 'ask') return verbs.ask(args.question, args.choices, { to: args.to, room: args.room, re: args.re, short: args.short, many: args.many === true, steps: args.steps === true, recommended: args.recommended, suggest: args.suggest, ...(args.input !== undefined ? { input: args.input } : {}), ...(args.questions !== undefined ? { questions: args.questions } : {}) });
+        if (name === 'ask') return verbs.ask(args.question, args.choices, { to: args.to, room: args.room, re: args.re, short: args.short, many: args.many === true || args.pickMany === true, steps: args.steps === true, recommended: args.recommended ?? args.recommend, suggest: args.suggest, ...(args.input !== undefined ? { input: args.input } : {}), ...(args.questions !== undefined ? { questions: args.questions } : {}) });
         if (name === 'close') return verbs.close(args.id, args.answer);
         if (name === 'show') return verbs.show(Array.isArray(args.files) ? args.files : Array.isArray(args.paths) ? args.paths : args.path, args.note, { room: args.room, to: args.to, re: args.re });
         if (name === 'read') return verbs.read({ all: args.all === true, ...(Number.isInteger(args.last) ? { last: args.last } : {}), ...(Number.isInteger(args.days) ? { days: args.days } : {}), ...(typeof args.before === 'string' ? { before: args.before } : {}) });

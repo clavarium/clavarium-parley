@@ -3,13 +3,16 @@
  * the same files as the MCP server, through the same code (server/).
  *
  *   parley read [--last N | --days D] [--before ID] | tell | ask | show | close | doing | status | pin | guide | --help
+ *   parley VERB --help, parley help VERB: that verb's help, the same text as its MCP tool (server/parley-mcp.mjs, VERBS)
  *
  * Exit codes: 0 done; 1 refused (said on standard error); 2 no folder found;
  * 64 not understood. */
-import { readFileSync, realpathSync, existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, realpathSync, existsSync, openSync, closeSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { bridge, findFolder, STATES, VERSION, FOLDER, WRITING, SHORTER, GALLERY, ASKING, GROUPING, GROUP_MAX, RICH, CHARTS, PINS_MAX } from '../server/parley-mcp.mjs';
+import { bridge, findFolder, VERSION, FOLDER, WRITING, SHORTER, GALLERY, ASKING, GROUPING, RICH, CHARTS, VERBS, EXAMPLES, DIGEST } from '../server/parley-mcp.mjs';
 
 /* How to work with the person, in a few lines: what an agent comes back to
    when it forgot. Its words are accepted as they are. */
@@ -48,95 +51,62 @@ export const GUIDE = `How to work with the person through Parley
    A message's id, as read shows it: what a card or a reply points to.
 
 6. Forgot how? parley guide.
-   Every command: parley --help`;
+   Every command: parley --help
+
+What their screen shows (more: parley tell --help, parley ask --help, parley show --help):
+
+${wrap(WRITING)}
+
+${wrap(CHARTS)}
+
+${wrap(RICH)}`;
 
 /* The line that ends a read with something in it: not every empty poll. */
 export const REMINDER = 'Forgot how to work with them? parley guide';
 /* What the agent is told, once, when it stops while its chat still says it works. */
 export const STOP_CHECK = 'Before you stop: their screen still says you are working. Say where you are: a job still runs in the background (it will call you back when it ends), stay working and say what runs (parley doing "..."); nothing still runs and they have nothing to do, parley status done "where you stopped"; you need their answer or action, and only then, parley status waiting "what you need from them"; then stop.';
 
+/* A usage line, then what it does: on one line when it fits, else below it; what it does cut at 96 characters. */
+const PAD = 37;
+const line = (usage, what) => {
+    const cut = wrap(what, 96 - PAD - 2).split('\n');
+    const head = usage.length < PAD ? [`  ${usage.padEnd(PAD)}${cut.shift()}`] : [`  ${usage}`];
+    return [...head, ...cut.map((c) => `  ${''.padEnd(PAD)}${c}`)].join('\n');
+};
+const linesOf = (v) => v.lines.map(([u, what]) => line(u, what)).join('\n');
+const notesOf = (v, indent) => (v.notes ?? []).map((n) => wrap(n, 96 - indent).split('\n').map((c) => `${''.padEnd(indent)}${c}`).join('\n'));
+const example = (lines) => lines.map((l) => `  ${l}`).join('\n');
+
 export const HELP = `parley: talk with the person you work for. They read and answer on their own screen, not in this terminal.
 
-  parley read                          read what they wrote since you last read (answers and the
-                                       files they attached included), and your questions still open
-  parley read --last 100               the end of the exchange, both sides, oldest first (or --days 2):
-                                       to pick up the thread after a restart; it ends with how to read
-                                       what came before: parley read --before ID (as far back as needed);
-                                       the messages pinned come first
-  parley tell [--short "title"] [--to ID,ID] [--room ID [--re MSG]] "text" tell them something; --to: voice boxes that say it aloud; --room: in a room you are in
-  parley ask [--short "title"] [--pick-many] "question" [--choice "answer" ...]
-                                       ask them something; give the answers they can pick when you can,
-                                       each with --choice (the question first; "-" for the question
-                                       read from standard input); --pick-many: they may tick several;
-                                       --recommend "answer": the choice you recommend, only when you do
-                                       (marked Recommended on their screen; they decide)
-  --suggest "reply"                    with tell or ask, only when you would answer in their place:
-                                       the reply you suggest, greyed in their box, theirs with Tab or a touch
-  parley ask [--short "title"] --group - <<'EOF' ... EOF
-                                       (a question may carry an "input" selector instead of choices:
-                                       slider, range, scale, stars, number, rank, split, table, date,
-                                       time, datetime, text, yesno; "steps": true for long ones;
-                                       "recommended": the choice you recommend, or in "input" the value
-                                       its selector starts at)
-                                       several questions at once, one card, one Send: JSON on standard
-                                       input, {"question": "intro, optional", "questions": [{"id",
-                                       "label", "question", "choices"?, "many"?}]}, ${GROUP_MAX} at most
-  parley close ID "answer"             close a question of yours they answered another way (a message
-                                       typed later), saying the answer you understood; ID as read shows it
-  parley show [--room ID [--to ID] [--re MSG]] path ["note"]  point them to a file you made (--room: in a room you are in)
-  parley show a.png="title" b.png="title" ["note"]
-                                       several files at once, one gallery, each with its title
-  parley doing "text"                  say in one short line what you are doing now, each time you
-                                       move to something new: "reading the 12 recordings"
-  parley status ${STATES.join('|')} ["note"]
-                                       say where you are: working when you start, or while a job runs
-                                       in the background (it will call you back; say what runs with
-                                       doing); done when you stop, nothing still runs and they have
-                                       nothing to do; waiting only when you need their answer or action
-  parley pin ID [--off]                pin a message of the exchange (yours or theirs), ID as read shows
-                                       it: it stays at the top of their chat and read --last gives it
-                                       again after a restart -- a decision, a rule, a useful link;
-                                       ${PINS_MAX} at most (the oldest leaves); --off unpins it
-  parley forget NAME                   forget a short-lived secret they pasted in the chat, once you are
-                                       done with it (at /run/secrets/NAME): the parloir drops it at once
-  parley guide                         how to work with them, in a few lines: when you forgot
-  parley pulse [--end [--stop-check]]  for the hooks of your tool, not for you: it acts, or its turn
-                                       ended; prints nothing (--stop-check: Claude Code's Stop hook)
+${Object.values(VERBS).map(linesOf).join('\n')}
+${line('--suggest "reply"', 'with tell or ask, only when you would answer in their place: the reply you suggest, greyed in their box, theirs with Tab or a touch')}
+
+Each verb has its own help: parley VERB --help, or parley help VERB (it never acts). parley --version: which parley.
+--to A,B: comma-separated, or --to again; --choice and --recommend: again for each. --name=value is the same as
+--name value. An option parley does not know is refused. A text that starts with "-": put -- before it.
 
 ${wrap(WRITING)}
 
 ${wrap(RICH)}
 
 ${wrap(CHARTS)}
-  parley ask - "My brother" "A cousin" <<'EOF'
-  Who is this, on the right?
-  \`\`\`picture
-  ![Wedding, 1952](/work/albums/wedding-1952.jpg)
-  [Anna](app:people/12)   0.20 0.30 0.18 0.36  the bride
-  ?                       0.69 0.33 0.19 0.34
-  \`\`\`
-  EOF
+${example(EXAMPLES.picture)}
 
 ${wrap(SHORTER)}
 
 ${wrap(ASKING)}
-  parley ask --pick-many "Which batches do I launch?" --choice "Docket" --choice "Dictation"
+${example(EXAMPLES.many)}
 ${wrap(GROUPING)}
-  parley ask --short "Three decisions" --group - <<'EOF'
-  {"questions": [{"id": "when", "label": "When", "question": "Deploy now?", "choices": ["Now", "Tomorrow"]},
-   {"id": "which", "label": "Batches", "question": "Which batches next?", "choices": ["A", "B"], "many": true},
-   {"id": "note", "label": "Note", "question": "Anything I must know first?"}]}
-  EOF
+${example(EXAMPLES.group)}
 
 ${wrap(GALLERY)}
-  parley show before.png="Home page, before" after.png="Home page, after" "The new header"
+${example(EXAMPLES.show)}
 
 Their reactions to your messages come with "parley read": only "go ahead" authorizes what a message
 proposes (a thumbs up does not); "stop" means stop now. A message marked dictated may hold
 recognition mistakes: ask when a key word seems wrong rather than guess.
-  parley tell --short "Disk full: 3 things to do on your side" - <<'EOF'
-  ...the long text, in Markdown...
-  EOF
+${example(EXAMPLES.tell)}
 
 Say what you are doing with "parley doing" at each new step: their screen shows it while you
 work, and keeps it one click away once your next message came.
@@ -154,11 +124,32 @@ Text can come from standard input, with "-":   parley tell - <<'EOF'
 The folder used is --dir FOLDER, else $PARLEY_DIR, else the nearest ${FOLDER} folder from here up.
 parley ${VERSION}`;
 
-/* A paragraph of the help, cut at 96 characters. */
-function wrap(text) {
+/* One verb's help: its usage lines and notes, then the same text its MCP tool gives, a paragraph a part;
+   then its examples. */
+export const helpOf = (verb) => {
+    const v = VERBS[verb];
+    const notes = notesOf(v, 2);
+    const examples = v.examples ? `\nFor example:\n${example(v.examples)}\n` : '';
+    return `${linesOf(v)}\n${notes.length ? `${notes.join('\n')}\n` : ''}\n${[...v.parts, ...(v.more ?? [])].map((p) => wrap(p)).join('\n\n')}\n${examples}`;
+};
+const usage = (verb) => `Usage: ${VERBS[verb].lines.map(([u]) => u).join(', or ')}. More: parley ${verb} --help.`;
+
+/* THE DIGEST, ONCE A SESSION: the first plain "parley" since the machine started says what the chat can
+   show -- an agent on the command line saw it only if it opened the help. The mark is a file in the
+   temporary folder, by the chat's folder and the boot (a restart says it again); never in the chat's
+   folder, whose files are the protocol's. Only the one that makes the mark says it. */
+export function firstOfSession(folder) {
+    let boot = '';
+    try { boot = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(); } catch { /* none: by the folder alone */ }
+    const mark = join(tmpdir(), `parley-said-${createHash('sha256').update(`${folder}\n${boot}`).digest('hex').slice(0, 16)}`);
+    try { closeSync(openSync(mark, 'wx')); return true; } catch { return false; }
+}
+
+/* A paragraph of the help, cut at 96 characters (or `width`). */
+function wrap(text, width = 96) {
     const out = [];
     let line = '';
-    for (const word of text.split(' ')) { if (line && line.length + word.length + 1 > 96) { out.push(line); line = word; } else line = line ? `${line} ${word}` : word; }
+    for (const word of text.split(' ')) { if (line && line.length + word.length + 1 > width) { out.push(line); line = word; } else line = line ? `${line} ${word}` : word; }
     if (line) out.push(line);
     return out.join('\n');
 }
@@ -180,34 +171,83 @@ export function showing(words, cwd = process.cwd()) {
     return { files, note: words.slice(i).join(' ') };
 }
 
-/* The options of each verb ("=": it takes a value). */
-const OPTIONS = {
-    read: ['--last=', '--days=', '--before=', '--all'], tell: ['--short=', '--suggest=', '--to=', '--room=', '--re='], ask: ['--short=', '--pick-many', '--group', '--choice=', '--recommend=', '--suggest=', '--room=', '--re='],
-    show: ['--room=', '--to=', '--re='], close: [], doing: [], status: [], forget: [], pin: ['--off'],
-};
+/* THE WORDS OF A COMMAND LINE: options by name (only those the verb takes; --name=value also), the rest in
+   order. A 'value' option is given once, a 'list' one may come again, each kept; a 'flag' takes no value.
+   Anything else that looks like an option is refused, with a did-you-mean and the verb's usage. The value of
+   an option is taken as it is, even one that looks like an option (--choice --force). After --, all is words. */
+const OPTION = /^--?[A-Za-z][A-Za-z0-9-]*(=|$)/;
+const NEEDS = { '--short': 'a title', '--suggest': 'the reply you suggest', '--recommend': 'one of the choices', '--choice': 'an answer', '--to': 'the ids, comma-separated' };
+const near = (a, b) => { const d = Array.from({ length: b.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { let prev = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const keep = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = keep; } } return d[b.length]; };
+export function words(verb, rest) {
+    const known = VERBS[verb].options;
+    const opts = {}, plain = [];
+    for (let i = 0; i < rest.length; i += 1) {
+        const w = rest[i];
+        if (w === '--') { plain.push(...rest.slice(i + 1)); break; }
+        if (!OPTION.test(w)) { plain.push(w); continue; }
+        const eq = w.indexOf('=');
+        const [name, inline] = eq > 0 ? [w.slice(0, eq), w.slice(eq + 1)] : [w, undefined];
+        const kind = Object.hasOwn(known, name) ? known[name] : undefined;
+        if (!kind) {
+            const guess = Object.keys(known).find((k) => near(name, k) <= 2);
+            const knows = Object.keys(known).length ? `it knows ${Object.keys(known).join(', ')}` : 'it takes no option';
+            throw new Error(`parley ${verb} does not know ${name}${guess ? `; did you mean ${guess}?` : ` (${knows})`}`);
+        }
+        if (kind === 'flag') { if (inline !== undefined) throw new Error(`${name} takes no value`); opts[name] = true; continue; }
+        const value = inline ?? rest[(i += 1)];
+        if (value === undefined) throw new Error(`${name} needs ${NEEDS[name] ?? 'a value'}`);
+        if (kind === 'list') { (opts[name] ??= []).push(value); continue; }
+        if (Object.hasOwn(opts, name)) throw new Error(`${name} is given twice`);
+        opts[name] = value;
+    }
+    return { opts, plain };
+}
+/* --to A,B or --to A --to B: the ids, one list. */
+const idsOf = (given) => (given === undefined ? undefined : given.flatMap((x) => String(x).split(',')).map((x) => x.trim()).filter(Boolean));
+const refused = (verb, message) => ({ code: 64, out: '', err: `${message}${/[.?]$/.test(message) ? '' : '.'} ${usage(verb)}\n` });
 
 /* Runs one command line. Resolves with { code, out, err }: nothing is printed
-   here, so that it can be tested without a terminal. */
-export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () => readFileSync(0, 'utf8') } = {}) {
+   here, so that it can be tested without a terminal. `digest`: say what the chat can show after a plain
+   "parley" (the command does, once a session: firstOfSession). */
+export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () => readFileSync(0, 'utf8'), digest = () => false } = {}) {
     const args = [...argv];
+    const end = () => (args.indexOf('--') < 0 ? args.length : args.indexOf('--'));
+    /* --dir FOLDER (or --dir=FOLDER), anywhere before --: for every verb. */
     let dir;
-    const at = args.indexOf('--dir');
-    if (at >= 0) { dir = args[at + 1]; if (!dir) return { code: 64, out: '', err: '--dir needs a folder.\n' }; args.splice(at, 2); }
-    const [verb, ...rest] = args;
-    if (verb === undefined || verb === '--help' || verb === '-h' || verb === 'help') return { code: 0, out: `${HELP}\n`, err: '' };
-    if (verb === '--version') return { code: 0, out: `${VERSION}\n`, err: '' };
-    if (verb === 'guide') return { code: 0, out: `${GUIDE}\n`, err: '' };
+    for (let at = args.findIndex((a, i) => i < end() && (a === '--dir' || a.startsWith('--dir='))); at >= 0; at = args.findIndex((a, i) => i < end() && (a === '--dir' || a.startsWith('--dir=')))) {
+        const inline = args[at].startsWith('--dir=');
+        dir = inline ? args[at].slice(6) : args[at + 1];
+        if (!dir) return { code: 64, out: '', err: '--dir needs a folder.\n' };
+        args.splice(at, inline ? 1 : 2);
+    }
+    const [first, ...rest] = args;
+    /* HELP NEVER ACTS: --help or -h anywhere before --, "parley help", "parley help VERB". */
+    if (first === undefined) {
+        const folder = findFolder({ dir, env, from: cwd });
+        return { code: 0, out: `${HELP}\n${digest(folder ?? resolve(cwd)) ? `\n${DIGEST}\n` : ''}`, err: '' };
+    }
+    if (first === '--help' || first === '-h' || first === 'help') return { code: 0, out: first === 'help' && Object.hasOwn(VERBS, rest[0] ?? '') ? helpOf(rest[0]) : `${HELP}\n`, err: '' };
+    if (first === '--version') return { code: 0, out: `${VERSION}\n`, err: '' };
+    if (!Object.hasOwn(VERBS, first)) {
+        const guess = Object.keys(VERBS).find((k) => near(first, k) <= 1);
+        return { code: 64, out: '', err: `Unknown: ${first}.${guess ? ` Did you mean ${guess}?` : ''} Run "parley --help".\n` };
+    }
+    const verb = first;
+    const before = rest.indexOf('--') < 0 ? rest : rest.slice(0, rest.indexOf('--'));
+    if (before.includes('--help') || before.includes('-h')) return { code: 0, out: helpOf(verb), err: '' };
+    if (verb === 'guide') return rest.length ? refused(verb, 'parley guide takes nothing') : { code: 0, out: `${GUIDE}\n`, err: '' };
     /* For the hooks of the agent's tool, not for the agent: nothing printed, ever (a hook's output may
        reach the agent). No folder, or a folder that cannot be written: said by the exit code alone. */
     if (verb === 'pulse') {
-        if (rest.some((a) => a !== '--end' && a !== '--stop-check')) return { code: 64, out: '', err: '' };
+        let opts;
+        try { let plain; ({ opts, plain } = words(verb, rest)); if (plain.length) return { code: 64, out: '', err: '' }; } catch { return { code: 64, out: '', err: '' }; }
         const folder = findFolder({ dir, env, from: cwd });
         if (!folder) return { code: 2, out: '', err: '' };
         try {
             const verbs = bridge(folder);
             /* --stop-check (the Stop hook of Claude Code): its turn ends while its chat still says it works --
                asked once to say where it is, in that hook's own words; the second time it stops, it stops. */
-            if (rest.includes('--stop-check')) {
+            if (opts['--stop-check']) {
                 let hook = {};
                 try { hook = JSON.parse(stdin() || '{}') ?? {}; } catch { hook = {}; }
                 const s = verbs.standing();
@@ -216,111 +256,76 @@ export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () =
                     return { code: 0, out: `${JSON.stringify({ decision: 'block', reason: `${STOP_CHECK}${s.note ? ` (it says: "${s.note}")` : ''}` })}\n`, err: '' };
                 }
             }
-            verbs.pulse(!rest.includes('--end'));
+            verbs.pulse(!opts['--end']);
             return { code: 0, out: '', err: '' };
         } catch { return { code: 1, out: '', err: '' }; }
     }
-    if (!['read', 'tell', 'ask', 'show', 'close', 'doing', 'status', 'forget', 'pin'].includes(verb)) return { code: 64, out: '', err: `Unknown: ${verb}. Run "parley --help".\n` };
-    /* --help after a verb is help, never words to post (`parley ask --help` posted "--help" as a
-       question); an option the verb does not know is refused, not posted either. */
-    if (rest.includes('--help') || rest.includes('-h')) return { code: 0, out: `${HELP}\n`, err: '' };
-    const valued = new Set(OPTIONS[verb].filter((o) => o.endsWith('=')).map((o) => o.slice(0, -1)));
-    const known = new Set(OPTIONS[verb].map((o) => o.replace(/=$/, '')));
-    for (let i = 0; i < rest.length; i += 1) {
-        if (valued.has(rest[i])) { i += 1; continue; }
-        if (/^--?[a-z][a-z-]*$/i.test(rest[i]) && !known.has(rest[i])) return { code: 64, out: '', err: `${verb} does not know ${rest[i]}. Run "parley --help".\n` };
-    }
+    let opts, plain;
+    try { ({ opts, plain } = words(verb, rest)); } catch (error) { return refused(verb, error.message); }
+    const to = idsOf(opts['--to']);
+    if (to !== undefined && to.length === 0) return refused(verb, '--to needs the ids, comma-separated');
     const folder = findFolder({ dir, env, from: cwd });
     if (!folder) return { code: 2, out: '', err: `No ${FOLDER} folder here or above. Run it from your work folder, or give --dir FOLDER.\n` };
     const text = (value) => (value === '-' ? stdin().replace(/\n$/, '') : value);
     const verbs = bridge(folder);
+    const room = opts['--room'], re = opts['--re'], short = opts['--short'], suggest = opts['--suggest'];
     try {
         let said;
         if (verb === 'read') {
             /* The end of the exchange: --last N, --days D, --all; what is before it: --before ID. */
+            if (plain.length) return refused(verb, 'read takes nothing, or --last N, --days D, --before ID, --all');
             const how = {};
-            for (let i = 0; i < rest.length; i += 1) {
-                const a = rest[i];
-                if (a === '--all') { how.all = true; continue; }
-                if (!['--last', '--days', '--before'].includes(a) || rest[i + 1] === undefined) return { code: 64, out: '', err: 'read takes nothing, or --last N, --days D, --before ID, --all.\n' };
-                const value = rest[(i += 1)];
-                if (a === '--before') how.before = value;
-                else if (!/^[1-9]\d{0,4}$/.test(value)) return { code: 64, out: '', err: `${a} takes a number.\n` };
-                else how[a.slice(2)] = Number(value);
+            if (opts['--all']) how.all = true;
+            if (opts['--before'] !== undefined) how.before = opts['--before'];
+            for (const a of ['--last', '--days']) {
+                if (opts[a] === undefined) continue;
+                if (!/^[1-9]\d{0,4}$/.test(opts[a])) return refused(verb, `${a} takes a number`);
+                how[a.slice(2)] = Number(opts[a]);
             }
-            if (how.last !== undefined && how.days !== undefined) return { code: 64, out: '', err: 'read takes --last or --days, not both.\n' };
+            if (how.last !== undefined && how.days !== undefined) return refused(verb, 'read takes --last or --days, not both');
             said = verbs.read(how);
             if (!/^(No new message|Nothing was written yet)/.test(said)) said = `${said}\n${REMINDER}`;
         }
-        else if (verb === 'tell' || verb === 'ask') {
-            /* --short "title", anywhere among the words. */
-            const at2 = rest.indexOf('--short');
-            let short;
-            if (at2 >= 0) { short = rest[at2 + 1]; if (short === undefined) return { code: 64, out: '', err: '--short needs a title.\n' }; rest.splice(at2, 2); }
-            /* --suggest "reply", anywhere: the answer it would give in their place (#198). */
-            const at3 = rest.indexOf('--suggest');
-            let suggest;
-            if (at3 >= 0) { suggest = rest[at3 + 1]; if (suggest === undefined) return { code: 64, out: '', err: '--suggest needs the reply you suggest.\n' }; rest.splice(at3, 2); }
-            /* --recommend "choice", once each, anywhere: what it recommends among its choices. */
-            const recommend = [];
-            for (let i = rest.indexOf('--recommend'); verb === 'ask' && i >= 0; i = rest.indexOf('--recommend')) {
-                if (rest[i + 1] === undefined) return { code: 64, out: '', err: '--recommend needs one of the choices.\n' };
-                recommend.push(rest[i + 1]); rest.splice(i, 2);
-            }
-            /* --pick-many, anywhere: several of its choices may be ticked. */
-            const many = verb === 'ask' && rest.includes('--pick-many');
-            if (many) rest.splice(rest.indexOf('--pick-many'), 1);
+        else if (verb === 'tell') said = verbs.tell(text(plain.join(' ')), { short, suggest, to, room, re, forward: opts['--forward'] });
+        else if (verb === 'ask') {
+            const many = opts['--pick-many'] === true;
+            const recommend = opts['--recommend'] ?? [];
             /* --group: the questions, as JSON on standard input. */
-            if (verb === 'ask' && rest.includes('--group')) {
-                rest.splice(rest.indexOf('--group'), 1);
-                if (rest.length !== 1 || rest[0] !== '-' || many) return { code: 64, out: '', err: 'Several questions at once: parley ask [--short "title"] --group - with their JSON on standard input.\n' };
+            if (opts['--group']) {
+                if (plain.length !== 1 || plain[0] !== '-' || many || opts['--choice']) return refused(verb, 'Several questions at once: parley ask [--short "title"] --group - with their JSON on standard input');
                 let given;
-                try { given = JSON.parse(stdin()); } catch { return { code: 64, out: '', err: 'The questions are not JSON: {"question": "intro, optional", "questions": [{"id", "label", "question", "choices", "many"}]}.\n' }; }
+                try { given = JSON.parse(stdin()); } catch { return refused(verb, 'The questions are not JSON: {"question": "intro, optional", "questions": [{"id", "label", "question", "choices", "many"}]}'); }
                 const asked = Array.isArray(given) ? { questions: given } : given && typeof given === 'object' ? given : {};
                 /* One question with a selector: {"question", "input"}; several: {"questions": [...], "steps"?}. */
                 said = asked.input !== undefined && asked.questions === undefined
-                    ? verbs.ask(asked.question ?? '', undefined, { short: short ?? asked.short, input: asked.input, recommended: asked.recommended, suggest: suggest ?? asked.suggest })
-                    : verbs.ask(asked.question ?? asked.intro ?? '', undefined, { short: short ?? asked.short, questions: asked.questions ?? null, steps: asked.steps === true });
+                    ? verbs.ask(asked.question ?? '', undefined, { short: short ?? asked.short, input: asked.input, recommended: asked.recommended, suggest: suggest ?? asked.suggest, to, room, re })
+                    : verbs.ask(asked.question ?? asked.intro ?? '', undefined, { short: short ?? asked.short, questions: asked.questions ?? null, steps: asked.steps === true, to, room, re });
                 return { code: 0, out: `${said}\n`, err: '' };
             }
-            /* --to ID,ID: voice boxes that say it aloud (#215). */
-            let to;
-            if (rest.includes('--to')) { const i = rest.indexOf('--to'); to = rest[i + 1]; rest.splice(i, 2); if (!to) return { code: 64, out: '', err: '--to needs the ids, comma-separated.\n' }; }
-            /* --room ID [--re MSG]: answer in a room it is in (#215). */
-            const flag = (name) => { const i = rest.indexOf(name); if (i < 0) return undefined; const v = rest[i + 1]; rest.splice(i, 2); return v; };
-            const room = flag('--room'); const re = flag('--re');
-            if (verb === 'tell') said = verbs.tell(text(rest.join(' ')), { short, suggest, to, room, re });
-            else {
-                /* Its answers: --choice "...", once each, anywhere; or, as before, the words after the question. */
-                const choices = [];
-                for (let i = rest.indexOf('--choice'); i >= 0; i = rest.indexOf('--choice')) {
-                    if (rest[i + 1] === undefined) return { code: 64, out: '', err: '--choice needs an answer.\n' };
-                    choices.push(rest[i + 1]); rest.splice(i, 2);
-                }
-                /* The question first, then its answers: "-" (the question from standard input) is the
-                   question, never an answer -- a question asked the other way round showed its first
-                   answer as the question and the rest as buttons. */
-                if (rest.slice(1).includes('-')) return { code: 64, out: '', err: 'The question comes first, then its answers: parley ask [--short "title"] "question" (or -) [--choice "answer" ...].\n' };
-                const question = rest[0] === undefined ? '' : text(rest[0]);
-                if (!String(question).trim()) return { code: 64, out: '', err: 'A question needs its text: parley ask "question" [--choice "answer" ...].\n' };
-                said = verbs.ask(question, [...rest.slice(1), ...choices], { short, many, ...(recommend.length ? { recommended: many ? recommend : recommend[0] } : {}), suggest, to, room, re });
-            }
+            /* The question first, then its answers: "-" (the question from standard input) is the
+               question, never an answer -- a question asked the other way round showed its first
+               answer as the question and the rest as buttons. Its answers: --choice "...", once each,
+               anywhere; or, as before, the words after the question. */
+            if (plain.slice(1).includes('-')) return refused(verb, 'The question comes first, then its answers: parley ask [--short "title"] "question" (or -) [--choice "answer" ...]');
+            const question = plain[0] === undefined ? '' : text(plain[0]);
+            if (!String(question).trim()) return refused(verb, 'A question needs its text: parley ask "question" [--choice "answer" ...]');
+            said = verbs.ask(question, [...plain.slice(1), ...(opts['--choice'] ?? [])], { short, many, ...(recommend.length ? { recommended: many ? recommend : recommend[0] } : {}), suggest, to, room, re });
         }
-        else if (verb === 'close') said = verbs.close(rest[0], text(rest.slice(1).join(' ')));
-        else if (verb === 'doing') { let to; let room; const i = rest.indexOf('--to'); if (i >= 0) { to = rest[i + 1]; rest.splice(i, 2); } const j = rest.indexOf('--room'); if (j >= 0) { room = rest[j + 1]; rest.splice(j, 2); } said = verbs.doing(text(rest.join(' ')), { to, room }); }
-        else if (verb === 'forget') said = verbs.forget(rest[0]);
-        else if (verb === 'pin') { const words = rest.filter((a) => a !== '--off'); if (words.length !== 1) return { code: 64, out: '', err: 'parley pin ID [--off]: the id of one message, as read shows it.\n' }; said = verbs.pin(words[0], { off: rest.includes('--off') }); }
-        else if (verb === 'show') { let room; let to; let re; for (const [k, set] of [['--room', (v) => { room = v; }], ['--to', (v) => { to = v; }], ['--re', (v) => { re = v; }]]) { const i = rest.indexOf(k); if (i >= 0) { set(rest[i + 1]); rest.splice(i, 2); } } const { files, note } = showing(rest, cwd); said = verbs.show(files.length === 1 && !files[0].title ? files[0].path : files, note, { from: cwd, room, to, re }); }
-        else said = verbs.status(rest[0], rest.slice(1).join(' '));
+        else if (verb === 'close') said = verbs.close(plain[0], text(plain.slice(1).join(' ')));
+        else if (verb === 'doing') said = verbs.doing(text(plain.join(' ')), { to, room });
+        else if (verb === 'forget') said = verbs.forget(plain[0]);
+        else if (verb === 'pin') { if (plain.length !== 1) return refused(verb, 'parley pin ID [--off]: the id of one message, as read shows it'); said = verbs.pin(plain[0], { off: opts['--off'] === true }); }
+        else if (verb === 'show') { const { files, note } = showing(plain, cwd); said = verbs.show(files.length === 1 && !files[0].title ? files[0].path : files, note, { from: cwd, room, to, re }); }
+        else said = verbs.status(plain[0], plain.slice(1).join(' '));
         return { code: 0, out: `${said}\n`, err: '' };
     } catch (error) {
-        return { code: 1, out: '', err: `Not done: ${error.message}. Run "parley --help".\n` };
+        return { code: 1, out: '', err: `Not done: ${error.message}. ${usage(verb)}\n` };
     }
 }
 
 const main = (() => { try { return realpathSync(process.argv[1] ?? '') === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
 if (main) {
-    const { code, out, err } = run(process.argv.slice(2));
+    const { code, out, err } = run(process.argv.slice(2), { digest: firstOfSession });
     if (out) process.stdout.write(out);
     if (err) process.stderr.write(err);
     process.exitCode = code;
