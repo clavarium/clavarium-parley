@@ -418,6 +418,7 @@
   "request-re-forward": "forwarding",
   "request-re-mail": "the mail",
   "line-re-sent": "the mail sent",
+  "line-open-mail": "Open the mail",
   "ref-chip": "Open {label}",
   "times": "Times",
   "times-short": "Short",

@@ -323,7 +323,7 @@ what will happen rather than as a technical line. Plain data, never markup:
               title, sub?, risk?: [text], facts?: [[label, text | [{text, ext?}]]],
               before?: [text], after?: [text], quote?, code?, why?, detail?,
               irreversible?, yes?: {id, label}, no?: {id, label}, more?: {id, label}, others?: [{id, label}],
-              hold?: seconds, state?: {decision: "yes"|"no"|"ended", at?, text?},
+              hold?: seconds, state?: {decision: "yes"|"no"|"ended", at?, text?, re?},
               re?: {ref, label, note?, lead?}, lease?: {lines: [text], minutes: [n]}}
 
 - Folded: its icon, `title` (one sentence: the act and its object), `sub`
@@ -356,6 +356,8 @@ what will happen rather than as a technical line. Plain data, never markup:
   count, and Stop (`act(stop)`).
 - `state`: decided; the card folds to one line ("✓ Accepted · title",
   "× Refused · title", or `state.text`), with the time of `at`.
+  `state.re` (as `re`): what the act made -- the mail sent -- a chip on
+  that line ("✉ Open the mail"), opened as `re`.
 - Requests still waiting, within a minute of each other, are one block, a line each ("See"
   unfolds one there): Refuse all, and Accept all -- or "Accept the N
   others" when some are irreversible: those are decided one by one.

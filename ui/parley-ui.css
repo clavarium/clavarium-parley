@@ -1142,6 +1142,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley-request-done[data-decision="yes"] .parley-request-mark { color: var(--parley-ok, #1f7a5a); }
 .parley-request-done-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .parley-request-time { flex: none; font-size: .9em; color: var(--parley-dim, #5a5f69); font-weight: 400; }
+.parley-request-done-re { flex: none; display: inline-flex; }
 /* Several at once: one block, a line each. */
 .parley-requests-head { display: flex; align-items: baseline; gap: .6em; padding: .6em .8em; }
 .parley-requests-line { display: flex; align-items: center; gap: .6em; min-width: 0; padding: .35em .8em; border-top: 1px solid var(--parley-line, #d3d7de); font-size: .93em; }
