@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.17.109-next.2';
+export const VERSION = '0.17.110-next.1';
 /* A message may be long: the screen folds it, and shows its short version first. */
 export const TEXT_MAX = 16000;
 /* Its short version: a title of one or two lines. */
@@ -597,14 +597,19 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             /* Counted whole, archive included; read from the archive only when what is asked is there. */
             const theirSide = side(IN_NAME);
             const count = theirSide.total;
-            let seen = 0;
-            try { seen = Number(JSON.parse(readFileSync(READ, 'utf8')).lines) || 0; } catch { /* nothing was read yet */ }
+            let seen = 0, lastRead = null;
+            try { const r = JSON.parse(readFileSync(READ, 'utf8')); seen = Number(r.lines) || 0; lastRead = typeof r.last === 'string' && r.last ? r.last : null; } catch { /* nothing was read yet */ }
+            /* WHERE IT STOPPED, BY THE ID OF THE LAST LINE READ (14-12): a count alone, once a line of theirs went from
+               the file, skipped their next message ("No new message") and left the newest unread on their screen. */
+            const at = lastRead === null ? -1 : theirSide.light.findLastIndex((m) => m?.id === lastRead);
+            if (at >= 0) seen = theirSide.base + at + 1;
             if (seen > count) seen = 0;
             let reads = [];
             try { const r = JSON.parse(readFileSync(READ, 'utf8')).reads; if (Array.isArray(r)) reads = r.filter((x) => x && Number.isInteger(x.lines) && typeof x.at === 'string'); } catch { /* none kept yet */ }
             if (count > seen) reads = [...reads, { lines: count, at: new Date().toISOString() }].slice(-READS_KEPT);
             mkdirSync(dir, { recursive: true });
-            writeFileSync(READ, JSON.stringify({ lines: count, reads }));
+            const lastId = theirSide.light.at(-1)?.id;
+            writeFileSync(READ, JSON.stringify({ lines: count, ...(typeof lastId === 'string' && lastId ? { last: lastId } : {}), reads }));
             /* The questions still open: neither answered nor closed -- those the archive left open, and those after it. */
             const answered = new Set(theirSide.light.map((m) => m?.answers).filter(Boolean));
             const mySide = side(OUT_NAME);
