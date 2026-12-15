@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { fakePage } from './fake-dom.mjs';
+import { fakePage, fakeEvent } from './fake-dom.mjs';
 import '../ui/parley-kit.js';
 
-const { Switch, StatusDot, STATES, stateOf } = globalThis.parleyKit;
+const { Switch, StatusDot, STATES, stateOf, InlineConfirm } = globalThis.parleyKit;
 const file = (name) => readFileSync(fileURLToPath(new URL(`../ui/${name}`, import.meta.url)), 'utf8');
 
 test('a switch: role=switch and aria-checked, its name said, a press tells the new state; set() draws it and tells nobody', (t) => {
@@ -109,4 +109,62 @@ test('one palette: every state has its colour in both themes, each point >= 3:1 
     for (const sel of ['.parley-status[data-state="working"]::before', '.parley-status[data-state="waiting"]::before', '.parley-status[data-state="done"]::before', '.parley-dots i {'])
         assert.match(block(sel), /var\(--state-/, sel);
     assert.match(file('parley-ui.js'), /StatusDot\(\{ state: row\.fixed/, 'a problem of the machine has the kit\'s point');
+});
+
+test('asked in place: the question, Cancel, then the action; Cancel focused; Cancel and Escape put the button back, nothing done', async (t) => {
+    t.after(fakePage());
+    const told = [];
+    const holder = document.createElement('div'); document.body.append(holder);
+    const b = document.createElement('button'); b.textContent = 'Delete…'; holder.append(b);
+    const ask = InlineConfirm(b, { question: 'Its cards are lost for good.', yes: 'Delete', onYes: () => told.push('yes'), onCancel: () => told.push('cancel') });
+    assert.equal(ask.element.getAttribute('role'), 'alertdialog');
+    assert.ok(ask.element.classList.contains('parley-confirm'));
+    assert.equal(holder.childNodes[0], ask.element, 'in the button\'s place');
+    const [q, acts] = ask.element.childNodes;
+    assert.equal(q.textContent, 'Its cards are lost for good.');
+    assert.deepEqual(acts.childNodes.map((x) => x.textContent), ['Cancel', 'Delete'], 'the way out first, the action last');
+    assert.ok(ask.yes.classList.contains('danger'), 'dangerous: red');
+    assert.equal(document.activeElement, ask.cancel, 'Cancel has the focus');
+    ask.cancel.click();
+    assert.equal(holder.childNodes[0], b, 'the button back'); assert.equal(document.activeElement, b);
+    assert.deepEqual(told, ['cancel']);
+    const again = InlineConfirm(b, { yes: 'Delete', onCancel: () => told.push('escape') });
+    const esc = fakeEvent('keydown', { key: 'Escape' });
+    again.element.dispatchEvent(esc);
+    assert.equal(holder.childNodes[0], b); assert.deepEqual(told, ['cancel', 'escape']);
+});
+
+test('asked in place: the action waits for its work, both buttons held meanwhile; not dangerous, primary; in a holder of the page, its ids kept', async (t) => {
+    t.after(fakePage());
+    let finish; const told = [];
+    const b = document.createElement('button'); document.body.append(b);
+    const ask = InlineConfirm(b, { yes: 'Restart', danger: false, onYes: () => new Promise((r) => { finish = r; }) });
+    assert.ok(ask.yes.classList.contains('primary') && !ask.yes.classList.contains('danger'));
+    ask.yes.click();
+    assert.equal(ask.yes.disabled, true); assert.equal(ask.cancel.disabled, true);
+    finish(); await new Promise((r) => setTimeout(r, 0));
+    assert.equal(ask.yes.disabled, false);
+    /* A holder of the page: filled, shown, its id kept; Cancel hides it and the focus goes back to what opened it. */
+    const box = document.createElement('div'); box.id = 'm-confirm'; box.hidden = true; document.body.append(box);
+    const opener = document.createElement('button'); document.body.append(opener);
+    const k = InlineConfirm(null, { element: box, opener, question: 'Stop it?', yes: 'Stop', cancel: 'Annuler', ids: { question: 'm-confirm-text', yes: 'm-confirm-yes', cancel: 'm-confirm-no' }, onYes: () => told.push('stop') });
+    assert.equal(box.hidden, false); assert.equal(box.id, 'm-confirm');
+    assert.equal(box.getAttribute('aria-labelledby'), 'm-confirm-text');
+    assert.equal(k.yes.id, 'm-confirm-yes'); assert.equal(k.cancel.id, 'm-confirm-no'); assert.equal(k.cancel.textContent, 'Annuler');
+    assert.equal(document.activeElement, k.cancel);
+    k.cancel.click();
+    assert.equal(box.hidden, true); assert.equal(document.activeElement, opener);
+    /* Opened again in the same holder: one answer per press, the old one's cancel not called again. */
+    let cancels = 0;
+    const k2 = InlineConfirm(null, { element: box, opener, yes: 'Stop', onCancel: () => { cancels += 1; } });
+    box.dispatchEvent(fakeEvent('keydown', { key: 'Escape' }));
+    assert.equal(cancels, 1); assert.equal(box.hidden, true);
+    k2.yes.click(); await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(told, []);
+});
+
+test('one confirmation: its look in the style sheet (the way out, then a red outline for danger, room for a finger)', () => {
+    const css = file('parley-ui.css');
+    assert.match(css, /\.parley-confirm \.parley-confirm-yes\.danger \{[^}]*var\(--state-problem\)/);
+    assert.match(css, /@media \(pointer: coarse\) \{ \.parley-confirm button \{ min-height: 44px; \} \}/);
 });
