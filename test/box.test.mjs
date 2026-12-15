@@ -156,7 +156,7 @@ test('"send when I stop" is a choice of the device, beside the view; the microph
     assert.deepEqual(sent, ['first part and the rest.']);
     /* A longer silence, chosen under the switch: pressed, and told to the application, which keeps it. */
     open.click();
-    const five = root.querySelector('.parley-auto-wait').children.find((b) => b.dataset?.ms === '5000');
+    const five = root.querySelector('.parley-auto-wait').children[1].children.find((b) => b.dataset?.ms === '5000');
     five.click(); assert.equal(five.getAttribute('aria-pressed'), 'true');
     assert.deepEqual(waits, [5000]);
     $('.parley-thread').dispatchEvent({ type: 'pointerdown', bubbles: true, preventDefault() {} });

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { fakePage, fakeEvent } from './fake-dom.mjs';
 import '../ui/parley-kit.js';
 
-const { Switch, StatusDot, STATES, stateOf, InlineConfirm } = globalThis.parleyKit;
+const { Switch, StatusDot, STATES, stateOf, InlineConfirm, Segmented } = globalThis.parleyKit;
 const file = (name) => readFileSync(fileURLToPath(new URL(`../ui/${name}`, import.meta.url)), 'utf8');
 
 test('a switch: role=switch and aria-checked, its name said, a press tells the new state; set() draws it and tells nobody', (t) => {
@@ -167,4 +167,75 @@ test('one confirmation: its look in the style sheet (the way out, then a red out
     const css = file('parley-ui.css');
     assert.match(css, /\.parley-confirm \.parley-confirm-yes\.danger \{[^}]*var\(--state-problem\)/);
     assert.match(css, /@media \(pointer: coarse\) \{ \.parley-confirm button \{ min-height: 44px; \} \}/);
+});
+
+test('one of a few, made here: a group, each button its value, the chosen one pressed; a press tells it; set() draws it and tells nobody', (t) => {
+    t.after(fakePage());
+    const told = [];
+    const g = Segmented({ options: [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System', id: 'th-sys' }], value: 'dark', label: 'Theme', onChange: (v) => told.push(v) });
+    assert.equal(g.getAttribute('role'), 'group'); assert.equal(g.getAttribute('aria-label'), 'Theme');
+    assert.ok(g.classList.contains('parley-seg'));
+    const bs = g.childNodes;
+    assert.deepEqual(bs.map((b) => b.dataset.value), ['light', 'dark', 'system']);
+    assert.deepEqual(bs.map((b) => b.getAttribute('aria-pressed')), ['false', 'true', 'false']);
+    assert.equal(bs[2].id, 'th-sys'); assert.equal(g.value, 'dark');
+    bs[0].click();
+    assert.deepEqual(told, ['light']); assert.equal(bs[0].getAttribute('aria-pressed'), 'true'); assert.equal(g.value, 'light');
+    g.set('system');
+    assert.deepEqual(bs.map((b) => b.getAttribute('aria-pressed')), ['false', 'false', 'true']);
+    assert.deepEqual(told, ['light'], 'drawn from outside: nobody told');
+    const n = []; const m = Segmented({ options: [{ value: 0, label: 'Off' }, { value: 15, label: '15 min' }], value: 15, onChange: (v) => n.push(v) });
+    m.childNodes[0].click();
+    assert.deepEqual(n, [0], 'its own value back, a number'); assert.equal(m.value, 0);
+});
+
+test('one of a few, taken over: the page\'s group, its ids and buttons kept, its own data key; press: false waits for the page; radio on demand', (t) => {
+    t.after(fakePage());
+    const g = document.createElement('div'); g.id = 'hide-on';
+    for (const [on, text] of [['false', 'Shown'], ['true', 'Hidden']]) { const b = document.createElement('button'); b.dataset.on = on; b.textContent = text; g.append(b); }
+    const word = document.createElement('span'); g.prepend(word);
+    const told = [];
+    const seg = Segmented({ element: g, key: 'on', value: false, press: false, onChange: (v) => told.push(v) });
+    assert.equal(seg, g); assert.equal(g.id, 'hide-on');
+    const [, shown, hidden] = g.childNodes;
+    assert.equal(shown.getAttribute('aria-pressed'), 'true');
+    hidden.click();
+    assert.deepEqual(told, ['true']);
+    assert.equal(hidden.getAttribute('aria-pressed'), 'false', 'press: false -- the page presses it once the server agreed');
+    seg.set(true); assert.equal(hidden.getAttribute('aria-pressed'), 'true');
+    /* Added later by the page: found at the next set. */
+    const late = document.createElement('button'); late.dataset.on = 'maybe'; g.append(late);
+    seg.set('maybe'); assert.equal(late.getAttribute('aria-pressed'), 'true');
+    const r = Segmented({ options: [{ value: 'set' }, { value: 'raw' }], key: 'm', value: 'set', radio: true });
+    assert.equal(r.getAttribute('role'), 'radiogroup');
+    assert.deepEqual(r.childNodes.map((b) => [b.dataset.m, b.getAttribute('role'), b.getAttribute('aria-checked')]), [['set', 'radio', 'true'], ['raw', 'radio', 'false']]);
+});
+
+test('one of a few, by the keyboard: the arrows move between them (round), Home and End; an arrow chooses nothing', (t) => {
+    t.after(fakePage());
+    const told = [];
+    const g = Segmented({ options: [{ value: 'a' }, { value: 'b' }, { value: 'c' }], value: 'a', onChange: (v) => told.push(v) });
+    document.body.append(g);
+    const [a, b, c] = g.childNodes;
+    const key = (target, k) => { const e = fakeEvent('keydown', { key: k, target }); g.dispatchEvent(e); return e; };
+    a.focus();
+    assert.equal(key(a, 'ArrowRight').defaultPrevented, true); assert.equal(document.activeElement, b);
+    key(b, 'ArrowDown'); assert.equal(document.activeElement, c);
+    key(c, 'ArrowRight'); assert.equal(document.activeElement, a, 'round');
+    key(a, 'ArrowLeft'); assert.equal(document.activeElement, c);
+    key(c, 'Home'); assert.equal(document.activeElement, a);
+    key(a, 'End'); assert.equal(document.activeElement, c);
+    assert.equal(key(c, 'x').defaultPrevented, false);
+    assert.deepEqual(told, [], 'moving is not choosing');
+    b.disabled = true; key(a, 'ArrowRight'); assert.equal(document.activeElement, c, 'a disabled one is passed');
+});
+
+test('one of a few: its look (joined, the chosen one in the accent; quiet, a pill), its focus seen, room for a finger; the chat menu uses it', () => {
+    const css = file('parley-ui.css');
+    assert.match(css, /\.parley-seg:not\(\.parley-seg-quiet\) > button:is\(\[aria-pressed="true"\], \[aria-checked="true"\]\) \{[^}]*var\(--parley-seg-on/);
+    assert.match(css, /\.parley-seg > button:focus-visible \{[^}]*outline: 2px solid/);
+    assert.match(css, /@media \(pointer: coarse\) \{ \.parley-seg > button \{ min-height: 44px; \} \}/);
+    const ui = file('parley-ui.js');
+    assert.match(ui, /const switcher = Segmented\(/); assert.match(ui, /const waitChoice = Segmented\(/);
+    assert.doesNotMatch(ui, /for \(const b of toggles\) b\.setAttribute\('aria-pressed'/);
 });

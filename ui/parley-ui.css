@@ -34,10 +34,10 @@
 .parley-status[data-state="working"]::before { background: var(--state-working); }
 .parley-status[data-state="waiting"]::before { background: var(--state-waits); }
 .parley-status[data-state="done"]::before { background: var(--state-ok); }
-.parley-views { display: flex; border: 1px solid var(--parley-line); border-radius: 999px; padding: 2px; margin-bottom: .35em; }
-.parley .parley-views button { flex: 1; }
-.parley .parley-views button { border: 0; border-radius: 999px; min-height: 2.1em; padding: 0 .9em; background: transparent; color: var(--parley-dim); }
-.parley .parley-views button[aria-pressed="true"] { background: var(--parley-agent); color: var(--parley-text); font-weight: 600; }
+/* Simple or detailed: the kit's Segmented (quiet), as wide as the menu, a pill. */
+.parley .parley-seg.parley-views { display: flex; padding: 2px; border-radius: 999px; margin-bottom: .35em; }
+.parley .parley-seg.parley-views > button { flex: 1; border-radius: 999px; min-height: 2.1em; padding: 0 .9em; }
+.parley .parley-seg.parley-views > button[aria-pressed="true"] { font-weight: 600; }
 .parley-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--parley-gap); }
 .parley-column { flex: 1; min-height: 0; min-width: 0; position: relative; display: flex; flex-direction: column; }
 .parley-thread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--parley-gap); padding: 10px 2px 2rem; scroll-padding-bottom: 2rem;
@@ -945,8 +945,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 
 /* The silence before an automatic send: four small choices, under the switch. */
 .parley .parley-auto-wait { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 2px 12px 8px; font-size: .75rem; color: var(--parley-dim); }
-.parley .parley-auto-wait button { min-height: 28px; padding: 2px 9px; border-radius: 999px; font-size: .75rem; }
-.parley .parley-auto-wait button[aria-pressed="true"] { color: var(--parley-action); border-color: var(--parley-action); }
+.parley .parley-auto-wait .parley-seg > button { min-height: 28px; padding: 2px 9px; font-size: .75rem; }
 /* A time the agent wrote with its zone, shown in the reader's (15-11): a discreet dotted line says it was
    converted; what was written is on hover, or on a long press. */
 .parley-at { white-space: nowrap; text-decoration: underline dotted; text-decoration-color: var(--parley-dim); text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: help; }
@@ -1268,3 +1267,18 @@ button.parley-switch:focus-visible { outline: 2px solid var(--parley-switch-focu
 .parley-confirm-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .parley-confirm .parley-confirm-yes.danger { color: var(--state-problem); border-color: var(--state-problem); }
 @media (pointer: coarse) { .parley-confirm button { min-height: 44px; } }
+/* ONE OF A FEW (Segmented): buttons side by side, joined; the chosen one pressed, in the page's accent (--parley-seg-on).
+   `quiet`: a pill around them, the chosen one raised. Its focus seen; room for a finger. */
+.parley-seg { display: inline-flex; flex-wrap: nowrap; max-width: 100%; }
+.parley-seg[hidden] { display: none; }
+.parley-seg:not(.parley-seg-quiet):not(.parley-seg-wrap) > button { margin: 0 0 0 -1px; border-radius: 0; }
+.parley-seg:not(.parley-seg-quiet):not(.parley-seg-wrap) > button:first-of-type { margin-left: 0; border-radius: 8px 0 0 8px; }
+.parley-seg:not(.parley-seg-quiet):not(.parley-seg-wrap) > button:last-of-type { border-radius: 0 8px 8px 0; }
+.parley-seg:not(.parley-seg-quiet):not(.parley-seg-wrap) > button:only-of-type { border-radius: 8px; }
+.parley-seg:not(.parley-seg-quiet) > button:is([aria-pressed="true"], [aria-checked="true"]) { position: relative; z-index: 1; border-color: var(--parley-seg-on, var(--parley-action, #0b53c0)); background: color-mix(in srgb, var(--parley-seg-on, var(--parley-action, #0b53c0)) 14%, transparent); }
+.parley-seg.parley-seg-wrap { flex-wrap: wrap; gap: 6px; }
+.parley-seg.parley-seg-quiet { gap: 2px; padding: 3px; border: 1px solid var(--parley-seg-line, var(--parley-line, #d3d7de)); border-radius: 10px; background: var(--parley-seg-bg, var(--parley-bg, #ffffff)); }
+.parley-seg.parley-seg-quiet > button { border: 0; border-radius: 7px; background: transparent; color: var(--parley-seg-dim, var(--parley-dim, #5a5f69)); }
+.parley-seg.parley-seg-quiet > button:is([aria-pressed="true"], [aria-checked="true"]) { background: var(--parley-seg-raised, var(--parley-agent, #f3f4f6)); color: var(--parley-seg-ink, var(--parley-text, #16181d)); box-shadow: 0 0 0 1px var(--parley-seg-line, var(--parley-line, #d3d7de)); }
+.parley-seg > button:focus-visible { position: relative; z-index: 2; outline: 2px solid var(--parley-seg-focus, var(--parley-action, #0b53c0)); outline-offset: 1px; }
+@media (pointer: coarse) { .parley-seg > button { min-height: 44px; } }

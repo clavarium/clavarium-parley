@@ -289,7 +289,7 @@
 import { icon, fileIcon, ICONS } from './parley-icons.js';
 /* The kit (a plain script: the page may have loaded it already): its Switch for every yes / no. */
 import './parley-kit.js';
-const { Switch, StatusDot } = globalThis.parleyKit;
+const { Switch, StatusDot, Segmented } = globalThis.parleyKit;
 
 export const VIEWS = Object.freeze(['simple', 'detailed']);
 /* The words this screen uses: a dictionary needs these keys. */
@@ -3480,18 +3480,18 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     const showPrefs = (on) => {
         if (on && prefsMenu.hidden) { fillZones(); steps.opened('prefs', () => showPrefs(false)); } else if (!on && !prefsMenu.hidden) steps.closed('prefs');
         prefsMenu.hidden = !on; prefsButton.setAttribute('aria-expanded', String(on)); };
-    const switcher = el('div', 'parley-views'); switcher.setAttribute('role', 'group'); switcher.setAttribute('aria-label', said(words, 'view'));
     const choose = (v) => { if (v === as) return; as = v; root.dataset.view = as; unfolded.clear(); seenKeys = null; try { onView?.(as); } catch { /* the page's business */ } repaint(); void refresh(); };
-    const toggles = VIEWS.map((v) => { const b = button(said(words, v), '', () => { choose(v); showPrefs(false); }); b.dataset.view = v; return b; });
-    switcher.append(...toggles);
+    /* Simple or detailed: one of a few (the kit's). */
+    const switcher = Segmented({ options: VIEWS.map((v) => ({ value: v, label: said(words, v) })), key: 'view', label: said(words, 'view'), look: 'quiet', cls: 'parley-views',
+        onChange: (v) => { choose(v); showPrefs(false); } });
     /* "Send when I stop", a switch: on, what is said is sent by itself. */
     const autoButton = Switch({ label: said(words, 'auto-send'), offSub: said(words, 'auto-send-off'), cls: 'parley-auto' });
     /* How long a silence before it goes: a choice of the device, shown while the switch is on. */
     let waitMs = AUTO_SEND_CHOICES.includes(Number(autoSendMs)) ? Number(autoSendMs) : AUTO_SEND_MS;
-    const waitRow = el('div', 'parley-auto-wait'); waitRow.setAttribute('role', 'group'); waitRow.setAttribute('aria-label', said(words, 'auto-wait'));
-    const waitButtons = AUTO_SEND_CHOICES.map((ms) => { const b = button(`${ms / 1000} s`, '', () => { waitMs = ms; try { onAutoSendMs?.(ms); } catch { /* the application's business */ } paintWait(); }); b.dataset.ms = String(ms); return b; });
-    const paintWait = () => { for (const b of waitButtons) b.setAttribute('aria-pressed', String(Number(b.dataset.ms) === waitMs)); };
-    waitRow.append(el('span', 'parley-auto-wait-word', said(words, 'auto-wait')), ...waitButtons); paintWait();
+    const waitRow = el('div', 'parley-auto-wait');
+    const waitChoice = Segmented({ options: AUTO_SEND_CHOICES.map((ms) => ({ value: ms, label: `${ms / 1000} s` })), key: 'ms', label: said(words, 'auto-wait'), value: waitMs,
+        onChange: (v) => { waitMs = Number(v); try { onAutoSendMs?.(waitMs); } catch { /* the application's business */ } } });
+    waitRow.append(el('span', 'parley-auto-wait-word', said(words, 'auto-wait')), waitChoice);
     /* "Turn the microphone off when I send" (19-11, the owner): on by default, a choice of the device -- told to
        onStopOnSend for the application to keep, else kept here. Only the person's own Send: an automatic one goes on listening. */
     const stopButton = Switch({ label: said(words, 'stop-on-send'), offSub: said(words, 'stop-on-send-off'), cls: 'parley-stop-on-send' });
@@ -4784,7 +4784,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         if (curLast !== null) foldFrom = curLast;
         /* A message that began to wait is drawn in its row: that row is made again. */
         if (foldWait.size !== foldsWere) sigs.splice(0, sigs.length, ...v.rows.map(sigOf));
-        for (const b of toggles) b.setAttribute('aria-pressed', String(b.dataset.view === v.view));
+        switcher.set(v.view);
         status.hidden = !v.status;
         if (v.status) { status.dataset.state = v.status.state; status.textContent = v.status.text; status.title = [v.status.text, v.status.when].filter(Boolean).join(' - '); }
         /* The newest is shown: when the reader was at the bottom already, or when they wrote -- not when what came is a page before. */
