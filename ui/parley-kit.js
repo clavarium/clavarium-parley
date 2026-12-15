@@ -4,10 +4,11 @@
  *   Switch     yes / no: role=switch, aria-checked; green when yes (the charter: « vert quand oui »)
  *   StatusDot  how a thing is, in one point: ONE colour = ONE meaning, everywhere, both themes (the charter, § 9)
  *   InlineConfirm  asked in place, one line: what is lost, then Cancel, then the action (the charter, § 5: « Annuler Envoyer »)
+ *   Segmented  one of a few (2 to 4, the charter): buttons side by side, the chosen one pressed (aria-pressed); arrow keys
  *
  * A plain script, no import, no export: a page loads it with <script src>, Parley with `import './parley-kit.js'`;
  * both find it at globalThis.parleyKit (loaded twice: the first one kept). Its look: parley-ui.css (.parley-switch,
- * .parley-state-dot, .parley-confirm, and the state palette --state-* every page shares). */
+ * .parley-state-dot, .parley-confirm, .parley-seg, and the state palette --state-* every page shares). */
 (() => {
     if (globalThis.parleyKit) return;
     const node = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== '') e.textContent = String(text); return e; };
@@ -126,5 +127,66 @@
         return { element: ask, close, yes: go, cancel: no };
     }
 
-    globalThis.parleyKit = { Switch, StatusDot, STATES, stateOf, InlineConfirm };
+    /* ONE OF A FEW: buttons side by side, the chosen one pressed. role=group and aria-pressed on each button (what the
+       pages and their tests read: a pressed button says « this one »; a radiogroup only with `radio`, its buttons then
+       role=radio and aria-checked). The arrow keys move between them (Home, End too); Space or Enter chooses, as a
+       button does: an arrow never changes a setting by itself.
+         Segmented({ options: [{ value, label, id?, said?, title? }], value, label, onChange })   made here
+         Segmented({ element, key, value, onChange })   a group already in the page taken over: its buttons that carry
+                                         data-<key> are its choices (looked up each time: a page may add some later)
+       `key`: the data attribute holding each choice's value ('value' by default: data-value). `onChange(value, button)`
+       on a press; `press: false` leaves the pressing to the page (it calls .set once the server agreed).
+       The group it gives back: .set(value) draws it (nobody told), .value reads it. `look`: 'quiet' (a pill around them),
+       'wrap' (apart, going to the line: long words, or more than four). */
+    function Segmented({ options = [], value, label = '', onChange = null, element = null, key = 'value', radio = false, press = true, look = '', cls = '' } = {}) {
+        const g = element ?? node('div');
+        const has = new Set(String(g.className ?? '').split(/\s+/).filter(Boolean));
+        for (const c of ['parley-seg', look ? `parley-seg-${look}` : '', ...String(cls).split(/\s+/)]) if (c) has.add(c);
+        g.className = [...has].join(' ');
+        g.setAttribute('role', radio ? 'radiogroup' : 'group');
+        if (label) g.setAttribute('aria-label', label);
+        const attr = `data-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+        for (const o of options) {
+            const b = node('button', '', o.label ?? o.value); b.type = 'button';
+            if (b.dataset) b.dataset[key] = String(o.value); else b.setAttribute(attr, String(o.value));
+            if (o.id) b.id = o.id; if (o.said) b.dataset.said = o.said; if (o.title) b.title = o.title;
+            g.append(b);
+        }
+        /* Made from options: told its own value back (a number stays a number); taken over: the attribute's text. */
+        const given = new Map(options.map((o) => [String(o.value), o.value]));
+        const back = (v) => (v !== null && given.has(v) ? given.get(v) : v);
+        /* Its value, as the page reads it (dataset), else its attribute. */
+        const valOf = (b) => b.dataset?.[key] ?? b.getAttribute(attr) ?? null;
+        const choices = () => [...(g.children ?? g.childNodes ?? [])].filter((b) => b.tagName === 'BUTTON' && valOf(b) !== null);
+        let now = value === undefined ? null : String(value);
+        g.set = (v) => {
+            now = v === undefined || v === null ? null : String(v);
+            for (const b of choices()) {
+                const on = valOf(b) === now;
+                if (radio) { b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on)); } else b.setAttribute('aria-pressed', String(on));
+            }
+            return g;
+        };
+        Object.defineProperty(g, 'value', { configurable: true, get: () => back(now) });
+        g.addEventListener('click', (e) => {
+            let b = e.target; while (b && b !== g && b.tagName !== 'BUTTON') b = b.parentElement ?? b.parentNode;
+            if (!b || b === g || b.disabled || !choices().includes(b) || !onChange) return;
+            const v = valOf(b);
+            if (press) g.set(v);
+            onChange(back(v), b);
+        });
+        g.addEventListener('keydown', (e) => {
+            const all = choices().filter((b) => !b.disabled && !b.hidden);
+            const at = all.indexOf(e.target);
+            if (at < 0) return;
+            const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
+            if (to === undefined) return;
+            e.preventDefault();
+            all[(to + all.length) % all.length].focus?.();
+        });
+        if (value !== undefined) g.set(value);
+        return g;
+    }
+
+    globalThis.parleyKit = { Switch, StatusDot, STATES, stateOf, InlineConfirm, Segmented };
 })();
