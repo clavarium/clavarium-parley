@@ -1261,3 +1261,10 @@ button.parley-switch:focus-visible { outline: 2px solid var(--parley-switch-focu
 @keyframes parley-state-beat { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .55; transform: scale(.85); } }
 .parley-state-dot[data-beat="true"]:is([data-state="work"], [data-state="busy"]) { animation: parley-state-beat 1.7s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .parley-state-dot { animation: none !important; } }
+/* ASKED IN PLACE (InlineConfirm): the question, then Cancel, then the action -- red when it is dangerous, its outline only. */
+.parley-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.parley-confirm[hidden] { display: none; }
+.parley-confirm-q { flex: 1 1 12rem; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.parley-confirm-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.parley-confirm .parley-confirm-yes.danger { color: var(--state-problem); border-color: var(--state-problem); }
+@media (pointer: coarse) { .parley-confirm button { min-height: 44px; } }

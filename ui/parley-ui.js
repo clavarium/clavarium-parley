@@ -212,6 +212,12 @@
  *   wake, onWake           a wake word starts dictation: a switch in the same menu, shown only with `onWake`
  *                          (and `voice`). The application keeps it and listens: the person's choice is told to
  *                          onWake(on); changed elsewhere (its own settings), given back with `handle.wake = on`.
+ *   wakeEnd                the end words of a dictation the wake word started (`handle.dictate`), named in a line
+ *                          under the switch ("Say “send” to send"); none: no line. Changed with `handle.wakeEnd = [...]`.
+ *   handle.dictate({ endWords, silenceMs })  starts a dictation as the microphone button does, which ENDS ON ITS
+ *                          OWN: the box is sent at once when what was said ends with one of `endWords` (taken off
+ *                          first: endOf), or after `silenceMs` of quiet (END_SILENCE_MS; with "send when I stop" on,
+ *                          the shorter of the two). Sent, the dictation stops. Started by hand, nothing of this.
  *   replies                [{ label, text, send }]: ready answers, above the
  *                          box, after the choices of the question the agent
  *                          asks now. `send: true` sends the text at once,
@@ -296,7 +302,7 @@ export const KEYS = Object.freeze(['send', 'placeholder', 'empty', 'view', 'simp
     'waits-you', 'waits-you-note', 'busy', 'pulse', 'state-sent', 'state-read', 'state-working', 'state-done', 'sent-at', 'read-at', 'done-at',
     'reply', 'to-card', 'pin', 'unpin', 'pinned', 'pinned-count', 'pinned-mark', 'other-answer', 'group-count', 'group-step', 'group-next', 'group-back', 'group-review', 'group-check', 'group-modify', 'group-send', 'group-several', 'group-own', 'group-missing',
     'replying', 'not-a-reply', 'in-reply', 'closed', 'you', 'agent', 'drop', 'picture', 'diagram', 'not-shown', 'grouped', 'issue-machine', 'issue-fixed', 'issue-details', 'sent-after-retry', 'auto-wait', 'dictation-joining', 'room-fold', 'room-a', 'room-open', 'ai-fold', 'replying-go',
-    'zoom-in', 'zoom-out', 'zoom-actual', 'zoom-fit', 'zoom-actual-short', 'zoom-fit-short', 'close', 'previous', 'next', 'search', 'found', 'newest', 'dictation', 'auto-send-off', 'wake', 'wake-sub',
+    'zoom-in', 'zoom-out', 'zoom-actual', 'zoom-fit', 'zoom-actual-short', 'zoom-fit-short', 'close', 'previous', 'next', 'search', 'found', 'newest', 'dictation', 'auto-send-off', 'wake', 'wake-sub', 'wake-end',
     'react', 'react-remove', 'react-agree', 'react-go', 'react-disagree', 'react-unclear', 'react-stop', 'react-redo', 'react-later', 'react-love',
     'react-agree-hint', 'react-go-hint', 'react-disagree-hint', 'react-unclear-hint', 'react-stop-hint', 'react-redo-hint', 'react-later-hint', 'react-love-hint',
     'decide', 'media', 'media-pictures', 'media-files', 'media-none', 'see-in-thread', 'done-end', 'done-end-note', 'dictated', 'said-to', 'side-now', 'side-machine', 'side-nothing', 'history-changed',
@@ -356,6 +362,38 @@ export const AUTO_SEND_MS = 3000;
 /* The silences the person may choose instead (the small menu, under "send when I stop"). 04-11, a speech
    specialist's advice: composing a message, thinking pauses last 2 to 4 s; 1 s is a conversation's. */
 export const AUTO_SEND_CHOICES = [2000, 3000, 5000, 8000];
+/* A dictation that ends on its own (handle.dictate: a wake word started it): sent after this long a quiet at most. */
+export const END_SILENCE_MS = 4000;
+
+/* THE END WORD, on the transcript: does what was said END with one of `ends` (words or a few words: "send",
+   "send it", "Mésange envoie")? In any language and script: compared after Unicode NFKD, without accents, in lower
+   case, punctuation of any script left out (« » ¿ ¡ 。 included); words are what Unicode whitespace separates, never
+   \b (blind outside Latin). A script written without spaces (Chinese, Japanese, Thai) may have the word glued to
+   the last one: taken off its end. Gives { text, ended }: `text` without the end word (and the comma before it).
+   One place to change if the end word is ever heard by an audio model instead of read here. */
+const foldWord = (w) => String(w ?? '').normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[\p{P}\p{S}]+/gu, '');
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+export function endWordsOf(list) {
+    const all = (Array.isArray(list) ? list : String(list ?? '').split(/[,，、;]/u)).map((w) => String(w ?? '').trim().split(/\s+/u).map(foldWord).filter(Boolean)).filter((w) => w.length > 0);
+    /* The longest first: "Mésange envoie" before "envoie". */
+    return all.sort((a, b) => b.length - a.length);
+}
+export function endOf(text, ends) {
+    const t = String(text ?? '');
+    const wanted = endWordsOf(ends);
+    const words = [...t.matchAll(/\S+/gu)].map((m) => ({ at: m.index, raw: m[0], folded: foldWord(m[0]) })).filter((w) => w.folded !== '');
+    /* What was before it, without the comma, colon or opening mark that led to it ("Hola, ¡envía!"). */
+    const cut = (at) => ({ text: t.slice(0, at).replace(/[\s,;:、，；：¿¡«“‘„(\[]+$/u, ''), ended: true });
+    for (const end of wanted) {
+        if (words.length >= end.length && end.every((w, i) => words[words.length - end.length + i].folded === w)) return cut(words[words.length - end.length].at);
+        /* Glued to the last word, in a script written without spaces. */
+        const last = words.at(-1);
+        if (end.length === 1 && last && UNSPACED.test(end[0]) && last.folded.length > end[0].length && last.folded.endsWith(end[0])) {
+            for (let i = 1; i < last.raw.length; i++) if (foldWord(last.raw.slice(i)) === end[0]) return cut(last.at + i);
+        }
+    }
+    return { text: t, ended: false };
+}
 /* A phrase that is plainly not over waits 2 s more; after a question, a little less (never under 2 s).
    UNIVERSAL first: no final mark, or a comma, semicolon or colon last, in any language and script.
    Then each language's own joining words ("dictation-joining" in its texts: words like "and", "but",
@@ -3371,7 +3409,7 @@ export function requestBlock(list, ctx = {}) {
 }
 
 export function mount(root, { load, send, words = {}, open, terminal, remind, view: first = 'simple', onView, every = 3000, locale,
-    voice: speaking, autoSend = false, onAutoSend, autoSendMs = AUTO_SEND_MS, onAutoSendMs, stopOnSend: stopOnSendGiven, onStopOnSend, wake: wakeGiven = false, onWake, replies: ready = [], enter = 'auto', touch, attach, act,
+    voice: speaking, autoSend = false, onAutoSend, autoSendMs = AUTO_SEND_MS, onAutoSendMs, stopOnSend: stopOnSendGiven, onStopOnSend, wake: wakeGiven = false, onWake, wakeEnd: wakeEndGiven = [], replies: ready = [], enter = 'auto', touch, attach, act,
     markdown: rich = false, picture, diagram, highlight, agentName, agentTool, react, reactions: offered = REACTIONS,
     secrets: liveSecrets = {}, forget,
     receivedAfter = RECEIVED_MS, noAnswerAfter = NO_ANSWER_MS, back = true, draft: draftKey = '', math: mathGiven, refs: zoneRefs,
@@ -3459,6 +3497,16 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     const stopButton = Switch({ label: said(words, 'stop-on-send'), offSub: said(words, 'stop-on-send-off'), cls: 'parley-stop-on-send' });
     /* "Wake word detection" (the word is named in its sub-line): the application's own switch, kept and listened for by it. */
     const wakeButton = Switch({ label: said(words, 'wake'), sub: said(words, 'wake-sub'), cls: 'parley-wake' });
+    /* Its end words, named under it ("Say “send” to send"): the application's setting, given back when it changes. */
+    const wakeEndLine = el('span', 'parley-switch-sub parley-wake-end');
+    wakeButton.querySelector('.parley-switch-words')?.append(wakeEndLine);
+    let wakeEnd = [];
+    const paintWakeEnd = (list) => {
+        wakeEnd = (Array.isArray(list) ? list : String(list ?? '').split(',')).map((w) => String(w ?? '').trim()).filter(Boolean);
+        wakeEndLine.textContent = wakeEnd.length ? said(words, 'wake-end', { words: wakeEnd.join(', ') }) : '';
+        wakeEndLine.hidden = wakeEnd.length === 0;
+    };
+    paintWakeEnd(wakeEndGiven);
     /* Under a heading of its own: it is about dictation. */
     const dictation = el('div', 'parley-dictation'); dictation.append(el('p', 'parley-menu-head', said(words, 'dictation')), autoButton, waitRow, stopButton);
     if (typeof onWake === 'function') dictation.append(wakeButton);
@@ -5408,9 +5456,20 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     let stopOnSend = typeof stopOnSendGiven === 'boolean' ? stopOnSendGiven : (() => { try { return localStorage.getItem('parley-stop-on-send') !== 'off'; } catch { return true; } })();
     let closeAfter = false;
     let autoTimer;
+    /* A dictation that ends on its own (handle.dictate): its end words and its longest quiet; null when started by hand. */
+    let ending = null;
     /* The countdown before an automatic send, drawn around the arrow (CSS: data-countdown). */
     const disarm = () => { clearTimeout(autoTimer); autoTimer = undefined; delete go.dataset.countdown; };
-    const arm = () => { disarm(); const ms = waitFor(box.value, waitMs, words); go.style?.setProperty?.('--parley-countdown', `${ms}ms`); void go.offsetWidth; go.dataset.countdown = 'on'; autoTimer = setTimeout(() => { delete go.dataset.countdown; void sendBox(); }, ms); };
+    const arm = () => {
+        disarm();
+        const own = ending ? ending.silenceMs : Infinity;
+        const ms = Math.min(auto ? waitFor(box.value, waitMs, words) : Infinity, own);
+        if (!Number.isFinite(ms)) return;
+        go.style?.setProperty?.('--parley-countdown', `${ms}ms`); void go.offsetWidth; go.dataset.countdown = 'on';
+        autoTimer = setTimeout(() => { delete go.dataset.countdown; if (ending) { finish(); return; } void sendBox(); }, ms);
+    };
+    /* The end of a dictation that ends on its own: what is in the box goes, and the microphone stops. */
+    const finish = () => { ending = null; disarm(); void sendBox(); quiet(); stayIn(); };
     let writing = null;
     let hush;
     let gone = false;
@@ -5447,7 +5506,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     const levelOff = () => { levels = []; delete heard.dataset.level; for (const bar of heardBars) bar.style.transform = ''; };
     const sendWritten = () => { clearTimeout(writing); writing = null; void sendBox(); if (closeAfter) { closeAfter = false; quiet(); return; } paintVoice(); };
     const quiet = () => {
-        const was = stopping; stopping = null;
+        const was = stopping; stopping = null; ending = null;
         try { was?.(); } catch { /* the application's business */ }
         disarm();
         if (writing) sendWritten();
@@ -5460,13 +5519,17 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
             dictatedNow = true;
             box.scrollTop = box.scrollHeight;
             if (writing) { sendWritten(); return; }
-            if (auto) arm();
+            /* Ended by its end word: taken off, and sent at once. */
+            if (ending) { const end = endOf(box.value, ending.endWords); if (end.ended) { box.value = end.text; grow(); finish(); return; } }
+            if (auto || ending) arm();
         },
         state: (word) => {
             if (!stopping) return;
             hearing = ['calibrating', 'listening', 'hearing', 'transcribing'].includes(word) ? word : 'listening';
             /* A new phrase being heard or written: no countdown meanwhile (it starts again once it is written). */
             if (hearing === 'hearing' || hearing === 'transcribing') disarm();
+            /* Quiet again with nothing pending: a dictation that ends on its own counts its quiet from here. */
+            else if (ending && hearing === 'listening' && autoTimer === undefined) arm();
             /* Nothing more to write: what is there goes. */
             if (writing && hearing === 'listening') { sendWritten(); return; }
             paintVoice();
@@ -5475,11 +5538,15 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         level: heardLoud,
         error: (message) => { if (stopping) tell('error', String(message ?? '')); },
     };
-    mic.addEventListener('click', async () => {
+    mic.addEventListener('click', () => {
         /* Speaking on a touch screen: the keyboard goes away, and stays away. */
         if (touching && document.activeElement === box) box.blur();
         if (stopping) { quiet(); stayIn(); return; }
-        if (starting || !voice) return;
+        void startDictation(null);
+    });
+    /* `ends`: null (by hand), or { endWords, silenceMs } for one that ends on its own. True once listening. */
+    const startDictation = async (ends) => {
+        if (starting || !voice || stopping) return false;
         starting = true;
         clearTimeout(hush); hush = undefined;
         try {
@@ -5488,6 +5555,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
             if (gone) { try { closing?.(); } catch { /* as above */ } return; }
             stopping = typeof closing === 'function' ? closing : () => {};
             hearing = hearing || 'calibrating';
+            if (ends) { ending = { endWords: endWordsOf(ends.endWords ?? []), silenceMs: Number(ends.silenceMs) > 0 ? Number(ends.silenceMs) : END_SILENCE_MS }; arm(); }
         } catch {
             stopping = null;
             tell('error', said(words, 'voice-off'));
@@ -5496,7 +5564,8 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         starting = false;
         paintVoice();
         stayIn();
-    });
+        return Boolean(stopping);
+    };
     stopButton.addEventListener('click', () => {
         stopOnSend = !stopOnSend;
         if (onStopOnSend) { try { onStopOnSend(stopOnSend); } catch { /* the application's business */ } } else { try { if (stopOnSend) localStorage.removeItem('parley-stop-on-send'); else localStorage.setItem('parley-stop-on-send', 'off'); } catch { /* a private window */ } }
@@ -5632,6 +5701,9 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         get voice() { return voice; }, set voice(v) { if (!v?.listen) quiet(); voice = v?.listen ? v : null; paintVoice(); },
         /* The wake word's switch, changed elsewhere (the application's settings): drawn again, nobody told. */
         get wake() { return wakeOn; }, set wake(v) { wakeOn = Boolean(v); paintVoice(); },
+        get wakeEnd() { return wakeEnd; }, set wakeEnd(list) { paintWakeEnd(list); },
+        /* A dictation that ends on its own (see the head of this file); false when it could not start. */
+        dictate: (ends = {}) => startDictation({ endWords: ends.endWords ?? [], silenceMs: ends.silenceMs }),
         search: openSearch,
         get replies() { return replies; }, set replies(list) { replies = Array.isArray(list) ? list : []; paintQuick(); },
         get listening() { return Boolean(stopping); },

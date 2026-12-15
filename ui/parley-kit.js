@@ -3,10 +3,11 @@
  *
  *   Switch     yes / no: role=switch, aria-checked; green when yes (the charter: « vert quand oui »)
  *   StatusDot  how a thing is, in one point: ONE colour = ONE meaning, everywhere, both themes (the charter, § 9)
+ *   InlineConfirm  asked in place, one line: what is lost, then Cancel, then the action (the charter, § 5: « Annuler Envoyer »)
  *
  * A plain script, no import, no export: a page loads it with <script src>, Parley with `import './parley-kit.js'`;
  * both find it at globalThis.parleyKit (loaded twice: the first one kept). Its look: parley-ui.css (.parley-switch,
- * .parley-state-dot, and the state palette --state-* every page shares). */
+ * .parley-state-dot, .parley-confirm, and the state palette --state-* every page shares). */
 (() => {
     if (globalThis.parleyKit) return;
     const node = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== '') e.textContent = String(text); return e; };
@@ -82,5 +83,48 @@
         return d.set(state, label);
     }
 
-    globalThis.parleyKit = { Switch, StatusDot, STATES, stateOf };
+    /* ASKED IN PLACE, before what cannot be taken back. ONE rule everywhere: the question (what is lost), then
+       « Cancel », then the action, its verb on it (« Delete », « Stop »...): the way out first, the action last
+       (the charter, § 5, « Annuler Envoyer »). Focus on Cancel when it opens; Escape cancels (and goes no further:
+       a panel around it stays open); a dangerous action is red (`danger`, the default).
+         InlineConfirm(button, {...})   the question takes the button's place; Cancel puts the button back, focused.
+         InlineConfirm(null, { element, opener })   drawn in `element` (a holder of the page, its id kept), shown;
+                                         Cancel hides it and gives focus back to `opener`.
+       `question`, `yes` (its verb), `cancel` (« Cancel » in the page's language), `danger`, `onYes()` (awaited: both
+       buttons wait meanwhile; it closes the question itself, with the `close` given back, when it should), `onCancel()`,
+       `ids`: { question, yes, cancel } for the page's own hooks; `cls`: the page's classes. Gives back
+       { element, close, yes, cancel }. */
+    function InlineConfirm(button, { question = '', yes = 'Delete', cancel = 'Cancel', danger = true, onYes = () => {}, onCancel = () => {}, element = null, opener = null, ids = {}, cls = '' } = {}) {
+        const ask = element ?? node('span');
+        const has = new Set(String(ask.className ?? '').split(/\s+/).filter(Boolean));
+        for (const c of ['parley-confirm', ...String(cls).split(/\s+/)]) if (c) has.add(c);
+        ask.className = [...has].join(' ');
+        ask.setAttribute('role', 'alertdialog');
+        const q = node('span', 'parley-confirm-q', question);
+        if (ids.question) q.id = ids.question;
+        if (q.id) ask.setAttribute('aria-labelledby', q.id); else if (question) ask.setAttribute('aria-label', question);
+        const no = node('button', 'parley-confirm-cancel', cancel); no.type = 'button'; if (ids.cancel) no.id = ids.cancel;
+        const go = node('button', `parley-confirm-yes ${danger ? 'danger' : 'primary'}`, yes); go.type = 'button'; if (ids.yes) go.id = ids.yes;
+        const acts = node('span', 'parley-confirm-acts');
+        acts.append(no, go);
+        ask.replaceChildren(...(question ? [q] : []), acts);
+        let open = true;
+        const back = element ? opener : button;
+        const close = () => {
+            if (!open) return; open = false;
+            if (element) ask.hidden = true; else if (ask.isConnected) ask.replaceWith(button);
+            back?.focus?.();
+        };
+        no.addEventListener('click', () => { if (!open) return; close(); onCancel(); });
+        ask.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation?.(); close(); onCancel(); } });
+        go.addEventListener('click', async () => {
+            go.disabled = no.disabled = true;
+            try { await onYes(); } finally { go.disabled = no.disabled = false; }
+        });
+        if (element) ask.hidden = false; else button.replaceWith(ask);
+        no.focus?.();
+        return { element: ask, close, yes: go, cancel: no };
+    }
+
+    globalThis.parleyKit = { Switch, StatusDot, STATES, stateOf, InlineConfirm };
 })();
