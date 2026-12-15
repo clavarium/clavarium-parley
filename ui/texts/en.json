@@ -147,6 +147,8 @@
   "stop-on-send": "Turn the microphone off when I send",
   "stop-on-send-off": "Off: the microphone stays on after sending.",
   "dictation": "Dictation",
+  "wake": "Start dictation by saying Mésange",
+  "wake-sub": "This device only",
   "react": "React",
   "react-remove": "Take back",
   "react-agree": "Agree",

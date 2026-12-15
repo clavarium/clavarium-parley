@@ -209,6 +209,9 @@
  *   stopOnSend, onStopOnSend  "turn the microphone off when I send" (on by default): the person's own Send
  *                          ends the dictation; an automatic send does not. Told to onStopOnSend(on), or kept
  *                          in the browser when nobody is told.
+ *   wake, onWake           a wake word starts dictation: a switch in the same menu, shown only with `onWake`
+ *                          (and `voice`). The application keeps it and listens: the person's choice is told to
+ *                          onWake(on); changed elsewhere (its own settings), given back with `handle.wake = on`.
  *   replies                [{ label, text, send }]: ready answers, above the
  *                          box, after the choices of the question the agent
  *                          asks now. `send: true` sends the text at once,
@@ -290,7 +293,7 @@ export const KEYS = Object.freeze(['send', 'placeholder', 'empty', 'view', 'simp
     'waits-you', 'waits-you-note', 'busy', 'pulse', 'state-sent', 'state-read', 'state-working', 'state-done', 'sent-at', 'read-at', 'done-at',
     'reply', 'to-card', 'pin', 'unpin', 'pinned', 'pinned-count', 'pinned-mark', 'other-answer', 'group-count', 'group-step', 'group-next', 'group-back', 'group-review', 'group-check', 'group-modify', 'group-send', 'group-several', 'group-own', 'group-missing',
     'replying', 'not-a-reply', 'in-reply', 'closed', 'you', 'agent', 'drop', 'picture', 'diagram', 'not-shown', 'grouped', 'issue-machine', 'issue-fixed', 'issue-details', 'sent-after-retry', 'auto-wait', 'dictation-joining', 'room-fold', 'room-a', 'room-open', 'ai-fold', 'replying-go',
-    'zoom-in', 'zoom-out', 'zoom-actual', 'zoom-fit', 'zoom-actual-short', 'zoom-fit-short', 'close', 'previous', 'next', 'search', 'found', 'newest', 'dictation', 'auto-send-off',
+    'zoom-in', 'zoom-out', 'zoom-actual', 'zoom-fit', 'zoom-actual-short', 'zoom-fit-short', 'close', 'previous', 'next', 'search', 'found', 'newest', 'dictation', 'auto-send-off', 'wake', 'wake-sub',
     'react', 'react-remove', 'react-agree', 'react-go', 'react-disagree', 'react-unclear', 'react-stop', 'react-redo', 'react-later', 'react-love',
     'react-agree-hint', 'react-go-hint', 'react-disagree-hint', 'react-unclear-hint', 'react-stop-hint', 'react-redo-hint', 'react-later-hint', 'react-love-hint',
     'decide', 'media', 'media-pictures', 'media-files', 'media-none', 'see-in-thread', 'done-end', 'done-end-note', 'dictated', 'said-to', 'side-now', 'side-machine', 'side-nothing', 'history-changed',
@@ -3365,7 +3368,7 @@ export function requestBlock(list, ctx = {}) {
 }
 
 export function mount(root, { load, send, words = {}, open, terminal, remind, view: first = 'simple', onView, every = 3000, locale,
-    voice: speaking, autoSend = false, onAutoSend, autoSendMs = AUTO_SEND_MS, onAutoSendMs, stopOnSend: stopOnSendGiven, onStopOnSend, replies: ready = [], enter = 'auto', touch, attach, act,
+    voice: speaking, autoSend = false, onAutoSend, autoSendMs = AUTO_SEND_MS, onAutoSendMs, stopOnSend: stopOnSendGiven, onStopOnSend, wake: wakeGiven = false, onWake, replies: ready = [], enter = 'auto', touch, attach, act,
     markdown: rich = false, picture, diagram, highlight, agentName, agentTool, react, reactions: offered = REACTIONS,
     secrets: liveSecrets = {}, forget,
     receivedAfter = RECEIVED_MS, noAnswerAfter = NO_ANSWER_MS, back = true, draft: draftKey = '', math: mathGiven, refs: zoneRefs,
@@ -3456,8 +3459,12 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     const stopButton = el('button', 'parley-stop-on-send'); stopButton.type = 'button';
     const stopOff = el('span', 'parley-auto-off', said(words, 'stop-on-send-off'));
     stopButton.append(el('span', 'parley-auto-word', said(words, 'stop-on-send')), stopOff);
+    /* "Start dictation by saying ..." (a wake word): the application's own switch, kept and listened for by it. */
+    const wakeButton = el('button', 'parley-wake'); wakeButton.type = 'button';
+    wakeButton.append(el('span', 'parley-auto-word', said(words, 'wake')), el('span', 'parley-auto-off', said(words, 'wake-sub')));
     /* Under a heading of its own: it is about dictation. */
     const dictation = el('div', 'parley-dictation'); dictation.append(el('p', 'parley-menu-head', said(words, 'dictation')), autoButton, waitRow, stopButton);
+    if (typeof onWake === 'function') dictation.append(wakeButton);
     const searchButton = el('button', 'parley-search-open'); searchButton.type = 'button'; searchButton.append(sign('search'), el('span', '', said(words, 'search')));
     /* Every picture and file of the thread, as a gallery. */
     const mediaButton = el('button', 'parley-media-open'); mediaButton.type = 'button'; mediaButton.append(icon('images', 'parley-sign'), el('span', '', said(words, 'media')));
@@ -5400,6 +5407,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     let starting = false;
     let hearing = '';
     let auto = autoSend === true;
+    let wakeOn = wakeGiven === true;
     let stopOnSend = typeof stopOnSendGiven === 'boolean' ? stopOnSendGiven : (() => { try { return localStorage.getItem('parley-stop-on-send') !== 'off'; } catch { return true; } })();
     let closeAfter = false;
     let autoTimer;
@@ -5424,6 +5432,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         mic.title = auto ? `${label} - ${said(words, 'auto-on')}` : label; mic.setAttribute('aria-label', mic.title);
         autoButton.setAttribute('aria-pressed', String(auto));
         stopButton.setAttribute('aria-pressed', String(stopOnSend)); stopOff.hidden = stopOnSend;
+        wakeButton.setAttribute('aria-pressed', String(wakeOn));
         field.dataset.voice = form.dataset.voice = on ? hearing || 'listening' : '';
         paintGo(); paintSuggest();
         box.placeholder = said(words, on ? 'voice-placeholder' : 'placeholder');
@@ -5497,6 +5506,11 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     stopButton.addEventListener('click', () => {
         stopOnSend = !stopOnSend;
         if (onStopOnSend) { try { onStopOnSend(stopOnSend); } catch { /* the application's business */ } } else { try { if (stopOnSend) localStorage.removeItem('parley-stop-on-send'); else localStorage.setItem('parley-stop-on-send', 'off'); } catch { /* a private window */ } }
+        paintVoice(); stayIn();
+    });
+    wakeButton.addEventListener('click', () => {
+        wakeOn = !wakeOn;
+        try { onWake?.(wakeOn); } catch { /* the application's business */ }
         paintVoice(); stayIn();
     });
     autoButton.addEventListener('click', () => {
@@ -5622,6 +5636,8 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         refresh,
         get view() { return as; }, set view(v) { if (VIEWS.includes(v)) choose(v); },
         get voice() { return voice; }, set voice(v) { if (!v?.listen) quiet(); voice = v?.listen ? v : null; paintVoice(); },
+        /* The wake word's switch, changed elsewhere (the application's settings): drawn again, nobody told. */
+        get wake() { return wakeOn; }, set wake(v) { wakeOn = Boolean(v); paintVoice(); },
         search: openSearch,
         get replies() { return replies; }, set replies(list) { replies = Array.isArray(list) ? list : []; paintQuick(); },
         get listening() { return Boolean(stopping); },

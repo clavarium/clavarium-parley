@@ -322,3 +322,29 @@ test("19-11, the owner: the person's Send turns the microphone off (the default)
     assert.equal(closed(), 2, 'off: the microphone stays on');
     assert.equal(mic.getAttribute('aria-pressed'), 'true');
 });
+
+test('no onWake: no wake word switch', async (t) => {
+    const { $ } = chat(t);
+    await settle();
+    assert.equal($('.parley-wake'), null);
+});
+
+test('a wake word switch in the dictation menu: drawn only with onWake, its choice told, given back by the handle', async (t) => {
+    const words = texts('en');
+    const told = [];
+    const { $, handle } = chat(t, { wake: true, onWake: (on) => told.push(on) });
+    await settle();
+    const wake = $('.parley-wake');
+    assert.ok($('.parley-dictation').contains(wake), 'under Dictation, with the others');
+    assert.equal(wake.querySelector('.parley-auto-word').textContent, words.wake);
+    assert.equal(wake.querySelector('.parley-auto-off').textContent, words['wake-sub']);
+    assert.equal(wake.getAttribute('aria-pressed'), 'true', 'as given');
+    wake.click();
+    assert.deepEqual(told, [false]); assert.equal(wake.getAttribute('aria-pressed'), 'false'); assert.equal(handle.wake, false);
+    handle.wake = true;
+    assert.equal(wake.getAttribute('aria-pressed'), 'true', 'changed elsewhere: drawn again');
+    assert.deepEqual(told, [false], 'and nobody told');
+    handle.voice = null;
+    assert.equal($('.parley-dictation').hidden, true, 'no dictation: not shown');
+    assert.equal(texts('fr').wake, 'Lancer la dictée en disant Mésange');
+});

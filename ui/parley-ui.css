@@ -218,13 +218,13 @@
 .parley .parley-prefs-open[aria-expanded="true"] { color: var(--parley-text); background: var(--parley-agent); }
 .parley-prefs-menu { position: absolute; right: 0; top: calc(100% + .35em); z-index: 3; width: max-content; max-width: min(22em, calc(100vw - 2em)); padding: .45em; border: 1px solid var(--parley-line); border-radius: 12px; background: var(--parley-bg); box-shadow: 0 6px 24px rgba(0, 0, 0, .18); }
 .parley-prefs-menu[hidden] { display: none; }
-.parley .parley-auto { min-height: 2.5em; padding: .35em .9em; border-radius: 999px; font-size: .95em; color: var(--parley-text); border-color: transparent; background: transparent; text-align: left; line-height: 1.3; }
+.parley :is(.parley-auto, .parley-wake) { min-height: 2.5em; padding: .35em .9em; border-radius: 999px; font-size: .95em; color: var(--parley-text); border-color: transparent; background: transparent; text-align: left; line-height: 1.3; }
 /* A switch: on, what is said is sent by itself. */
-.parley .parley-auto { position: relative; padding-left: 3.4em; }
-.parley .parley-auto::before { content: ""; position: absolute; left: .7em; top: 50%; width: 2.1em; height: 1.2em; margin-top: -.6em; border-radius: 999px; background: var(--parley-line); transition: background .15s; }
-.parley .parley-auto::after { content: ""; position: absolute; left: .85em; top: 50%; width: .9em; height: .9em; margin-top: -.45em; border-radius: 50%; background: var(--parley-bg); transition: transform .15s; }
-.parley .parley-auto[aria-pressed="true"]::before { background: var(--parley-action); }
-.parley .parley-auto[aria-pressed="true"]::after { transform: translateX(.9em); }
+.parley :is(.parley-auto, .parley-wake) { position: relative; padding-left: 3.4em; }
+.parley :is(.parley-auto, .parley-wake)::before { content: ""; position: absolute; left: .7em; top: 50%; width: 2.1em; height: 1.2em; margin-top: -.6em; border-radius: 999px; background: var(--parley-line); transition: background .15s; }
+.parley :is(.parley-auto, .parley-wake)::after { content: ""; position: absolute; left: .85em; top: 50%; width: .9em; height: .9em; margin-top: -.45em; border-radius: 50%; background: var(--parley-bg); transition: transform .15s; }
+.parley :is(.parley-auto, .parley-wake)[aria-pressed="true"]::before { background: var(--parley-action); }
+.parley :is(.parley-auto, .parley-wake)[aria-pressed="true"]::after { transform: translateX(.9em); }
 .parley-quick { display: flex; align-items: flex-start; gap: .4em; margin-bottom: calc(var(--parley-gap) * -.4); }
 .parley-quick[hidden], .parley-quick[data-empty="true"] { display: none; }
 .parley-quick[data-choices="seen"] .parley-answer { display: none; }
@@ -435,7 +435,7 @@
 mark.parley-found { background: var(--parley-mark); color: inherit; border-radius: 2px; }
 mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley .parley-search-open { display: flex; align-items: center; gap: .5em; width: 100%; min-height: 2.5em; border: 0; border-radius: 999px; background: transparent; text-align: left; }
-.parley .parley-auto[hidden] { display: none; }
+.parley :is(.parley-auto, .parley-wake)[hidden] { display: none; }
 .parley-prefs-menu .parley-sign { width: 1.1em; height: 1.1em; }
 /* ---- files about to go: pictures as pictures ---- */
 .parley-pending-picture { padding: 0; overflow: hidden; border-radius: 10px; position: relative; }
@@ -505,7 +505,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley-dictation { border-top: 1px solid var(--parley-line); margin-top: .35em; padding-top: .35em; }
 .parley-dictation[hidden] { display: none; }
 .parley-menu-head { font-size: .75em; text-transform: uppercase; letter-spacing: .06em; color: var(--parley-dim); padding: .2em .9em; }
-.parley .parley-auto { display: flex; flex-direction: column; align-items: flex-start; width: 100%; }
+.parley :is(.parley-auto, .parley-wake) { display: flex; flex-direction: column; align-items: flex-start; width: 100%; }
 .parley-auto-off { font-size: .82em; color: var(--parley-dim); }
 .parley-auto-off[hidden] { display: none; }
 
