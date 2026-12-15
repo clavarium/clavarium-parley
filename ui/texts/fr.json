@@ -147,6 +147,8 @@
   "stop-on-send": "Couper le micro quand j'envoie",
   "stop-on-send-off": "Désactivé : le micro reste ouvert après l'envoi.",
   "dictation": "Dictée",
+  "wake": "Détection du mot-clé",
+  "wake-sub": "Mot-clé : « Mésange » · cet appareil seulement",
   "react": "Réagir",
   "react-remove": "Retirer",
   "react-agree": "D'accord",
