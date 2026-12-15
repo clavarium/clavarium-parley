@@ -3457,7 +3457,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     /* "Turn the microphone off when I send" (19-11, the owner): on by default, a choice of the device -- told to
        onStopOnSend for the application to keep, else kept here. Only the person's own Send: an automatic one goes on listening. */
     const stopButton = Switch({ label: said(words, 'stop-on-send'), offSub: said(words, 'stop-on-send-off'), cls: 'parley-stop-on-send' });
-    /* "Start dictation by saying ..." (a wake word): the application's own switch, kept and listened for by it. */
+    /* "Wake word detection" (the word is named in its sub-line): the application's own switch, kept and listened for by it. */
     const wakeButton = Switch({ label: said(words, 'wake'), sub: said(words, 'wake-sub'), cls: 'parley-wake' });
     /* Under a heading of its own: it is about dictation. */
     const dictation = el('div', 'parley-dictation'); dictation.append(el('p', 'parley-menu-head', said(words, 'dictation')), autoButton, waitRow, stopButton);

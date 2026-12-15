@@ -346,5 +346,5 @@ test('a wake word switch in the dictation menu: drawn only with onWake, its choi
     assert.deepEqual(told, [false], 'and nobody told');
     handle.voice = null;
     assert.equal($('.parley-dictation').hidden, true, 'no dictation: not shown');
-    assert.equal(texts('fr').wake, 'Lancer la dictée en disant Mésange');
+    assert.equal(texts('fr').wake, 'Détection du mot-clé');
 });
