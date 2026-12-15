@@ -283,7 +283,7 @@
 import { icon, fileIcon, ICONS } from './parley-icons.js';
 /* The kit (a plain script: the page may have loaded it already): its Switch for every yes / no. */
 import './parley-kit.js';
-const { Switch } = globalThis.parleyKit;
+const { Switch, StatusDot } = globalThis.parleyKit;
 
 export const VIEWS = Object.freeze(['simple', 'detailed']);
 /* The words this screen uses: a dictionary needs these keys. */
@@ -4218,7 +4218,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
             /* One problem of the machine: its name, its time, its one button; its lines folded under it. */
             const holder = el('div', 'parley-issue'); if (row.tone) holder.dataset.tone = row.tone; if (row.fixed) holder.dataset.fixed = 'true';
             const head = el('div', 'parley-issue-head');
-            head.append(el('span', 'parley-issue-dot'), el('span', 'parley-issue-text', row.text), time(row.time, row.when));
+            head.append(StatusDot({ state: row.fixed ? 'ok' : row.tone === 'bad' ? 'problem' : 'warn', cls: 'parley-issue-dot' }), el('span', 'parley-issue-text', row.text), time(row.time, row.when));
             if (row.main && act) { const b = button(row.main.label, 'parley-act parley-issue-act', () => { try { act(row.main.id, { id: row.main.line.id, text: row.main.line.text }); } catch { /* the application's business */ } }); b.dataset.act = row.main.id; head.append(b); }
             const more = button(said(words, 'issue-details'), 'parley-issue-more', () => {});
             head.append(more);
