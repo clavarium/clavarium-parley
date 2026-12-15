@@ -149,6 +149,7 @@
   "dictation": "Dictée",
   "wake": "Détection du mot-clé",
   "wake-sub": "Mot-clé : « Mésange » · cet appareil seulement",
+  "wake-end": "Dites « {words} » pour envoyer",
   "react": "Réagir",
   "react-remove": "Retirer",
   "react-agree": "D'accord",

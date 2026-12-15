@@ -348,3 +348,52 @@ test('a wake word switch in the dictation menu: drawn only with onWake, its choi
     assert.equal($('.parley-dictation').hidden, true, 'no dictation: not shown');
     assert.equal(texts('fr').wake, 'Détection du mot-clé');
 });
+
+const later = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('a dictation that ends on its own: its end word sends at once, without the word, and stops the microphone', async (t) => {
+    const { $, handle, sent, on, closed } = chat(t, { wake: true, onWake: () => {}, wakeEnd: ['envoie'] });
+    await settle();
+    assert.equal($('.parley-wake-end').textContent, texts('en')['wake-end'].replace('{words}', 'envoie'), 'named under the switch');
+    handle.wakeEnd = ['envoie', 'go']; assert.match($('.parley-wake-end').textContent, /envoie, go/);
+    handle.wakeEnd = []; assert.equal($('.parley-wake-end').hidden, true, 'none: no line');
+    assert.equal(await handle.dictate({ endWords: ['envoie'], silenceMs: 60_000 }), true);
+    on().phrase('rappelle-moi demain');
+    await settle();
+    assert.deepEqual(sent, [], 'no end word yet');
+    on().phrase('Envoie.');
+    await settle();
+    assert.deepEqual(sent, ['rappelle-moi demain']);
+    assert.equal(closed(), 1, 'sent: the microphone off');
+    assert.equal($('.parley-mic').getAttribute('aria-pressed'), 'false');
+});
+
+test('a dictation that ends on its own: a long quiet sends anyway; "send when I stop" on, the shorter wait', async (t) => {
+    const { $, handle, sent, on, closed } = chat(t);
+    await settle();
+    await handle.dictate({ endWords: ['envoie'], silenceMs: 40 });
+    on().phrase('hello there');
+    await later(20); assert.deepEqual(sent, []);
+    await later(60);
+    assert.deepEqual(sent, ['hello there']); assert.equal(closed(), 1);
+    /* Nothing said at all: it stops, nothing sent. */
+    await handle.dictate({ endWords: ['envoie'], silenceMs: 40 });
+    await later(80);
+    assert.equal(closed(), 2); assert.deepEqual(sent, ['hello there']);
+    /* Auto-send on (3 s and more): the 40 ms quiet still wins. */
+    $('.parley-auto').click();
+    await handle.dictate({ endWords: [], silenceMs: 40 });
+    on().phrase('quick one');
+    await later(100);
+    assert.deepEqual(sent, ['hello there', 'quick one']);
+});
+
+test('started by hand: no end word, no long quiet -- as before', async (t) => {
+    const { $, sent, on, closed } = chat(t, { wake: true, onWake: () => {} });
+    await settle();
+    $('.parley-mic').click(); await settle();
+    on().phrase('hello envoie');
+    await later(60);
+    assert.deepEqual(sent, []); assert.equal(closed(), 0);
+    assert.equal($('.parley-box').value, 'hello envoie');
+});

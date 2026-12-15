@@ -149,6 +149,7 @@
   "dictation": "Dictation",
   "wake": "Wake word detection",
   "wake-sub": "Wake word: “Mésange” · this device only",
+  "wake-end": "Say “{words}” to send",
   "react": "React",
   "react-remove": "Take back",
   "react-agree": "Agree",
