@@ -218,13 +218,6 @@
 .parley .parley-prefs-open[aria-expanded="true"] { color: var(--parley-text); background: var(--parley-agent); }
 .parley-prefs-menu { position: absolute; right: 0; top: calc(100% + .35em); z-index: 3; width: max-content; max-width: min(22em, calc(100vw - 2em)); padding: .45em; border: 1px solid var(--parley-line); border-radius: 12px; background: var(--parley-bg); box-shadow: 0 6px 24px rgba(0, 0, 0, .18); }
 .parley-prefs-menu[hidden] { display: none; }
-.parley :is(.parley-auto, .parley-wake) { min-height: 2.5em; padding: .35em .9em; border-radius: 999px; font-size: .95em; color: var(--parley-text); border-color: transparent; background: transparent; text-align: left; line-height: 1.3; }
-/* A switch: on, what is said is sent by itself. */
-.parley :is(.parley-auto, .parley-wake) { position: relative; padding-left: 3.4em; }
-.parley :is(.parley-auto, .parley-wake)::before { content: ""; position: absolute; left: .7em; top: 50%; width: 2.1em; height: 1.2em; margin-top: -.6em; border-radius: 999px; background: var(--parley-line); transition: background .15s; }
-.parley :is(.parley-auto, .parley-wake)::after { content: ""; position: absolute; left: .85em; top: 50%; width: .9em; height: .9em; margin-top: -.45em; border-radius: 50%; background: var(--parley-bg); transition: transform .15s; }
-.parley :is(.parley-auto, .parley-wake)[aria-pressed="true"]::before { background: var(--parley-action); }
-.parley :is(.parley-auto, .parley-wake)[aria-pressed="true"]::after { transform: translateX(.9em); }
 .parley-quick { display: flex; align-items: flex-start; gap: .4em; margin-bottom: calc(var(--parley-gap) * -.4); }
 .parley-quick[hidden], .parley-quick[data-empty="true"] { display: none; }
 .parley-quick[data-choices="seen"] .parley-answer { display: none; }
@@ -435,7 +428,6 @@
 mark.parley-found { background: var(--parley-mark); color: inherit; border-radius: 2px; }
 mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley .parley-search-open { display: flex; align-items: center; gap: .5em; width: 100%; min-height: 2.5em; border: 0; border-radius: 999px; background: transparent; text-align: left; }
-.parley :is(.parley-auto, .parley-wake)[hidden] { display: none; }
 .parley-prefs-menu .parley-sign { width: 1.1em; height: 1.1em; }
 /* ---- files about to go: pictures as pictures ---- */
 .parley-pending-picture { padding: 0; overflow: hidden; border-radius: 10px; position: relative; }
@@ -505,9 +497,9 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley-dictation { border-top: 1px solid var(--parley-line); margin-top: .35em; padding-top: .35em; }
 .parley-dictation[hidden] { display: none; }
 .parley-menu-head { font-size: .75em; text-transform: uppercase; letter-spacing: .06em; color: var(--parley-dim); padding: .2em .9em; }
-.parley :is(.parley-auto, .parley-wake) { display: flex; flex-direction: column; align-items: flex-start; width: 100%; }
-.parley-auto-off { font-size: .82em; color: var(--parley-dim); }
-.parley-auto-off[hidden] { display: none; }
+/* Its switches (the kit's), a line each across the menu: the knob, the words, what off means under them. */
+.parley-dictation .parley-switch { display: flex; width: 100%; min-height: 2.5em; padding: .35em .9em; font-size: .95em; color: var(--parley-text); }
+.parley-dictation .parley-switch[hidden] { display: none; }
 
 /* ---- room between the thread and the box; the box set apart by a line ---- */
 .parley-composer { display: flex; flex-direction: column; gap: var(--parley-gap); padding-top: .75rem; }   /* no rule above (02-11): the field is enough */
@@ -1220,3 +1212,24 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley button.parley-pinned-mark:hover, .parley button.parley-pinned-mark:focus-visible { background: var(--parley-agent); }
 .parley-pinned-person { margin: 0 0 .1em; font-size: .8em; text-align: right; line-height: 1; }
 @media (prefers-reduced-motion: reduce) { .parley-said.parley-flash { transition: none; } }
+
+/* ---- THE KIT (parley-kit.js): one look for each piece, here and in the page around it ----
+   Its colours are variables: a page outside .parley sets --parley-switch-* (else Parley's own, else these). */
+/* A SWITCH: yes / no, green when yes (the charter). The button holds the track and, inline, its words. */
+button.parley-switch {
+  --parley-sw-on: var(--parley-switch-on, var(--parley-ok, #1f7a5a)); --parley-sw-line: var(--parley-switch-line, var(--parley-line, #d3d7de));
+  --parley-sw-bg: var(--parley-switch-bg, var(--parley-bg, #ffffff)); --parley-sw-knob: var(--parley-switch-knob, var(--parley-dim, #5a5f69));
+  display: inline-flex; align-items: center; gap: .7em; flex: none; box-sizing: border-box; min-height: 0; margin: 0; padding: 2px;
+  border: 0; border-radius: 12px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.parley-switch-track { position: relative; flex: none; box-sizing: border-box; width: 40px; height: 24px; border: 1px solid var(--parley-sw-line); border-radius: 999px; background: var(--parley-sw-bg); transition: background .15s, border-color .15s; }
+.parley-switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--parley-sw-knob); transition: left .15s, background .15s; }
+.parley-switch[aria-checked="true"] > .parley-switch-track { border-color: var(--parley-sw-on); background: color-mix(in srgb, var(--parley-sw-on) 25%, var(--parley-sw-bg)); }
+.parley-switch[aria-checked="true"] > .parley-switch-track::after { left: 18px; background: var(--parley-sw-on); }
+button.parley-switch:disabled { opacity: .5; cursor: default; }
+button.parley-switch:focus-visible { outline: 2px solid var(--parley-switch-focus, var(--parley-action, #0b53c0)); outline-offset: 2px; }
+.parley-switch-words { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; overflow-wrap: anywhere; }
+.parley-switch-sub { font-size: .82em; color: var(--parley-switch-dim, var(--parley-dim, #5a5f69)); }
+.parley-switch-sub[hidden] { display: none; }
+@media (pointer: coarse) { button.parley-switch { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .parley-switch-track, .parley-switch-track::after { transition: none; } }

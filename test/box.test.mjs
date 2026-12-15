@@ -127,12 +127,12 @@ test('"send when I stop" is a choice of the device, beside the view; the microph
     assert.equal(mic.dataset.auto, 'false'); assert.equal(mic.title, words.mic);
     open.click();
     assert.equal(menu.hidden, false); assert.equal(open.getAttribute('aria-expanded'), 'true');
-    assert.equal(auto.querySelector('.parley-auto-word').textContent, words['auto-send']);
-    assert.equal(auto.querySelector('.parley-auto-off').textContent, words['auto-send-off'], 'what off means, said under it');
-    assert.equal(auto.getAttribute('aria-pressed'), 'false');
+    assert.equal(auto.querySelector('.parley-switch-label').textContent, words['auto-send']);
+    assert.equal(auto.querySelector('.parley-switch-off').textContent, words['auto-send-off'], 'what off means, said under it');
+    assert.equal(auto.getAttribute('aria-checked'), 'false');
     const before = room(root);
     auto.click();
-    assert.equal(auto.getAttribute('aria-pressed'), 'true');
+    assert.equal(auto.getAttribute('aria-checked'), 'true');
     assert.deepEqual(kept, [true], 'told to the application, which keeps it');
     assert.equal(mic.dataset.auto, 'true', 'a dot on the microphone');
     assert.equal(mic.title, `${words.mic} - ${words['auto-on']}`); assert.equal(mic.getAttribute('aria-label'), mic.title);
@@ -177,7 +177,7 @@ test('"send when I stop" is a choice of the device, beside the view; the microph
 
 test('"send when I stop" starts as the application kept it', (t) => {
     const { $ } = chat(t, { autoSend: true });
-    assert.equal($('.parley-auto').getAttribute('aria-pressed'), 'true');
+    assert.equal($('.parley-auto').getAttribute('aria-checked'), 'true');
     assert.equal($('.parley-mic').dataset.auto, 'true');
     for (const key of ['auto-send', 'auto-on', 'settings', 'voice-placeholder']) assert.ok(KEYS.includes(key));
 });
@@ -313,7 +313,7 @@ test("19-11, the owner: the person's Send turns the microphone off (the default)
     assert.equal(closed(), 2, 'the phrase being written went first, then the microphone off');
     assert.ok(sent.includes('said while sending'));
     const stop = $('.parley-stop-on-send');
-    assert.equal(stop.getAttribute('aria-pressed'), 'true');
+    assert.equal(stop.getAttribute('aria-checked'), 'true');
     stop.click();
     assert.deepEqual(told, [false], 'its choice told to the application');
     mic.click(); await settle();
@@ -336,13 +336,13 @@ test('a wake word switch in the dictation menu: drawn only with onWake, its choi
     await settle();
     const wake = $('.parley-wake');
     assert.ok($('.parley-dictation').contains(wake), 'under Dictation, with the others');
-    assert.equal(wake.querySelector('.parley-auto-word').textContent, words.wake);
-    assert.equal(wake.querySelector('.parley-auto-off').textContent, words['wake-sub']);
-    assert.equal(wake.getAttribute('aria-pressed'), 'true', 'as given');
+    assert.equal(wake.querySelector('.parley-switch-label').textContent, words.wake);
+    assert.equal(wake.querySelector('.parley-switch-sub').textContent, words['wake-sub']);
+    assert.equal(wake.getAttribute('aria-checked'), 'true', 'as given');
     wake.click();
-    assert.deepEqual(told, [false]); assert.equal(wake.getAttribute('aria-pressed'), 'false'); assert.equal(handle.wake, false);
+    assert.deepEqual(told, [false]); assert.equal(wake.getAttribute('aria-checked'), 'false'); assert.equal(handle.wake, false);
     handle.wake = true;
-    assert.equal(wake.getAttribute('aria-pressed'), 'true', 'changed elsewhere: drawn again');
+    assert.equal(wake.getAttribute('aria-checked'), 'true', 'changed elsewhere: drawn again');
     assert.deepEqual(told, [false], 'and nobody told');
     handle.voice = null;
     assert.equal($('.parley-dictation').hidden, true, 'no dictation: not shown');

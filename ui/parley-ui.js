@@ -281,6 +281,9 @@
  * second by whoever wrote the dictionary.
  */
 import { icon, fileIcon, ICONS } from './parley-icons.js';
+/* The kit (a plain script: the page may have loaded it already): its Switch for every yes / no. */
+import './parley-kit.js';
+const { Switch } = globalThis.parleyKit;
 
 export const VIEWS = Object.freeze(['simple', 'detailed']);
 /* The words this screen uses: a dictionary needs these keys. */
@@ -3444,10 +3447,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     const toggles = VIEWS.map((v) => { const b = button(said(words, v), '', () => { choose(v); showPrefs(false); }); b.dataset.view = v; return b; });
     switcher.append(...toggles);
     /* "Send when I stop", a switch: on, what is said is sent by itself. */
-    const autoButton = el('button', 'parley-auto'); autoButton.type = 'button';
-    const autoWord = el('span', 'parley-auto-word', said(words, 'auto-send'));
-    const autoOff = el('span', 'parley-auto-off', said(words, 'auto-send-off'));
-    autoButton.append(autoWord, autoOff);
+    const autoButton = Switch({ label: said(words, 'auto-send'), offSub: said(words, 'auto-send-off'), cls: 'parley-auto' });
     /* How long a silence before it goes: a choice of the device, shown while the switch is on. */
     let waitMs = AUTO_SEND_CHOICES.includes(Number(autoSendMs)) ? Number(autoSendMs) : AUTO_SEND_MS;
     const waitRow = el('div', 'parley-auto-wait'); waitRow.setAttribute('role', 'group'); waitRow.setAttribute('aria-label', said(words, 'auto-wait'));
@@ -3456,12 +3456,9 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     waitRow.append(el('span', 'parley-auto-wait-word', said(words, 'auto-wait')), ...waitButtons); paintWait();
     /* "Turn the microphone off when I send" (19-11, the owner): on by default, a choice of the device -- told to
        onStopOnSend for the application to keep, else kept here. Only the person's own Send: an automatic one goes on listening. */
-    const stopButton = el('button', 'parley-stop-on-send'); stopButton.type = 'button';
-    const stopOff = el('span', 'parley-auto-off', said(words, 'stop-on-send-off'));
-    stopButton.append(el('span', 'parley-auto-word', said(words, 'stop-on-send')), stopOff);
+    const stopButton = Switch({ label: said(words, 'stop-on-send'), offSub: said(words, 'stop-on-send-off'), cls: 'parley-stop-on-send' });
     /* "Start dictation by saying ..." (a wake word): the application's own switch, kept and listened for by it. */
-    const wakeButton = el('button', 'parley-wake'); wakeButton.type = 'button';
-    wakeButton.append(el('span', 'parley-auto-word', said(words, 'wake')), el('span', 'parley-auto-off', said(words, 'wake-sub')));
+    const wakeButton = Switch({ label: said(words, 'wake'), sub: said(words, 'wake-sub'), cls: 'parley-wake' });
     /* Under a heading of its own: it is about dictation. */
     const dictation = el('div', 'parley-dictation'); dictation.append(el('p', 'parley-menu-head', said(words, 'dictation')), autoButton, waitRow, stopButton);
     if (typeof onWake === 'function') dictation.append(wakeButton);
@@ -5423,16 +5420,13 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         const on = Boolean(stopping);
         mic.hidden = !voice;
         dictation.hidden = !voice;
-        autoOff.hidden = auto;
         waitRow.hidden = !auto;
         mic.setAttribute('aria-pressed', String(on));
         mic.dataset.state = on ? hearing || 'listening' : '';
         mic.dataset.auto = String(auto);
         const label = said(words, on ? 'mic-stop' : 'mic');
         mic.title = auto ? `${label} - ${said(words, 'auto-on')}` : label; mic.setAttribute('aria-label', mic.title);
-        autoButton.setAttribute('aria-pressed', String(auto));
-        stopButton.setAttribute('aria-pressed', String(stopOnSend)); stopOff.hidden = stopOnSend;
-        wakeButton.setAttribute('aria-pressed', String(wakeOn));
+        autoButton.set(auto); stopButton.set(stopOnSend); wakeButton.set(wakeOn);
         field.dataset.voice = form.dataset.voice = on ? hearing || 'listening' : '';
         paintGo(); paintSuggest();
         box.placeholder = said(words, on ? 'voice-placeholder' : 'placeholder');
