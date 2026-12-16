@@ -462,6 +462,10 @@ export const ACTIONS_MAX = 4;
 export const LINKS_MAX = 8;
 /* A message without a short version is folded beyond about so many lines (simple view). */
 export const FOLD_LINES = 12;
+/* The latest turn of the agent: so many of its last messages are never folded (16-12). */
+export const TURN_OPEN = 5;
+/* What the person opened or folded, kept on the device: so many messages per conversation, the newest choices. */
+export const FOLD_KEEP = 500;
 /* Read no deeper than this: quotes in lists in quotes... */
 const DEPTH_MAX = 8;
 export const LEVELS = Object.freeze(['needs-you', 'news', 'trace']);
@@ -984,9 +988,9 @@ export function view(data, { words = {}, view: as = 'simple', now = Date.now(), 
        since the person's last one is whole too -- a message and the question after it are read together. */
     const lastPerson = messages.map((m) => m.from).lastIndexOf('person');
     const turnOf = messages.slice(lastPerson + 1).filter((m) => m.from !== 'person' && m.from !== 'system');
-    /* only when that turn ends on a question waiting for an answer: what leads to it is read with it (a turn of
-       plain messages keeps the rule of #87: one pushed up folds once seen and gone) */
-    const latestTurn = new Set(turnOf.some((m) => m.kind === 'ask' && openQuestion(m, answered)) ? turnOf.map((m) => m.id) : []);
+    /* 16-12 (the owner): whether it ends on a question or not, its last TURN_OPEN messages stay whole (a long run of
+       work alone does not unroll it all); a turn that ends on a question waiting is whole, as on 08-12. */
+    const latestTurn = new Set((turnOf.some((m) => m.kind === 'ask' && openQuestion(m, answered)) ? turnOf : turnOf.slice(-TURN_OPEN)).map((m) => m.id));
     /* An answer whose question is the agent's message just before it needs no quote: the question is in sight. */
     const justBefore = (m) => { const i = all.indexOf(m); for (let k = i - 1; k >= 0; k--) { const x = all[k]; if (x.from === 'system') continue; if (x.from === 'person') continue; return x.id === m.answers; } return false; };
     const items = messages.map((m) => {
@@ -3462,34 +3466,31 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     /* When the thread was last worked out (view()): a look that brings nothing works it out again only after a while. */
     let viewedAt = 0;
     let folded = true;
-    /* Steps the person opened or closed, by group; messages unfolded: kept while the page is drawn again. */
+    /* Steps the person opened or closed, by group: kept while the page is drawn again. */
     const unfolded = new Map();
-    const expanded = new Set();
-    /* #87, 02-12 (the owner: it folded while he was still reading it): a message the newest has
-       just pushed up stays whole while it is on screen; it folds only once it has been seen and has
-       then left the screen by the reader's own hand (a wheel, a finger, a key: never the thread
-       following the newest by itself). `foldFrom` is the id that was newest at the last draw; `foldWait`, the
-       ones waiting to leave the screen; `foldSeen`, those of them seen on screen (the page shown);
-       `foldDone`, folded. Closure state, so it survives each redraw. */
-    let foldFrom = null;
-    const foldWait = new Set();
-    const foldSeen = new Set();
-    const foldDone = new Set();
-    /* #109: only fold a message tall enough to be worth it. A short one (a line
-       or two) collapsing to a bar is just noise. The outgoing message is still
-       on screen from the last draw when we decide, so measure it there. */
-    const FOLD_MIN_PX = 160;
-    /* True unless we can SEE it is short: only a real, positive height at or
-       below the floor suppresses the fold. A missing element or a zero height
-       (no layout yet, or a non-visual test env) keeps the old behaviour, so the
-       fix never hides a fold it cannot measure. */
-    const foldWorthIt = (id) => {
-        try { const b = thread.querySelector(`.parley-said[data-id="${(typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(id) : id}"]`); const h = b ? b.offsetHeight : 0; return !(h > 0 && h <= FOLD_MIN_PX); } catch { return true; }
+    /* FOLDING (16-12, the owner): 1. what is new is whole -- the agent's last TURN_OPEN messages of its latest turn, and
+       what came since the person last looked, on this device; 2. the rest, when long, folds only when the person comes
+       back to the chat (mount(), back()), never under their eyes: what was drawn whole stays whole until then
+       (`visitOpen`); 3. what the person opened or folded stays so, message by message, kept on this device by
+       conversation (`choice`: id -> true open, false folded; the FOLD_KEEP newest) -- their choice wins over 1 and 2. */
+    const FOLDS = draftKey ? `parley-fold:${draftKey}` : '';
+    const choice = new Map();
+    let seenAt = null;
+    try {
+        const kept = FOLDS ? JSON.parse(localStorage.getItem(FOLDS) || 'null') : null;
+        for (const [id, on] of Array.isArray(kept?.o) ? kept.o.slice(-FOLD_KEEP) : []) if (typeof id === 'string' && id) choice.set(id, on === 1);
+        if (Number.isFinite(kept?.at)) seenAt = kept.at;
+    } catch { /* unreadable, or a private window: nothing kept */ }
+    const keepFolds = () => {
+        if (!FOLDS) return;
+        try { localStorage.setItem(FOLDS, JSON.stringify({ o: [...choice].map(([id, on]) => [id, on ? 1 : 0]), ...(seenAt !== null ? { at: seenAt } : {}) })); } catch { /* full, or a private window: kept as long as the page */ }
     };
-    /* Only a message that will really look different once folded gets the countdown: one with
-       a short version, or longer than the fold. Anything else would show "folds soon" and
-       then stay as it was. */
-    const foldsAway = (item) => !item.pinned && (Boolean(item.short) || linesOf(item.text) > FOLD_LINES + 2);
+    const pickFold = (id, open) => {
+        choice.delete(id); choice.set(id, open);
+        while (choice.size > FOLD_KEEP) choice.delete(choice.keys().next().value);
+        keepFolds();
+    };
+    const visitOpen = new Set();
     const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     /* Drawings and coloured code, made once each; the addresses of drawings, let go at the end. */
     const cache = new Map();
@@ -4215,12 +4216,17 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         /* Folded: the short version cut to a title; opened: all of it, nothing lost. */
         const shortLine = (all = true) => paint2.inlines(inline(all ? item.short : item.shortCut || item.short), el('p', 'parley-short'));
         const important = (list) => list.filter((b) => b.t === 'alert' && b.kind === 'important');
-        const more = (key, open2) => { const b = button(said(words, open2 ? 'see-less' : key), 'parley-unfold', () => { if (open2) expanded.delete(item.id); else expanded.add(item.id); repaint(); }); b.setAttribute('aria-expanded', String(open2)); return b; };
+        const more = (key, open2) => { const b = button(said(words, open2 ? 'see-less' : key), 'parley-unfold', () => { pickFold(item.id, !open2); repaint(); }); b.setAttribute('aria-expanded', String(open2)); return b; };
         /* A question is never folded; the detailed view and a search unfold everything. */
         /* Nor is the newest message of the agent: nothing seems left below it, nothing to scroll for. */
         /* Nor a pinned one (20-11, the owner: pinned is kept to be read). */
-        if (item.kind === 'ask' || item.last || item.turn || item.pinned || v.view === 'detailed' || searching || foldWait.has(item.id)) return item.short ? [shortLine(), whole2()] : [whole2()];
-        const isOpen = expanded.has(item.id);
+        if (item.kind === 'ask' || item.pinned || v.view === 'detailed' || searching) return item.short ? [shortLine(), whole2()] : [whole2()];
+        /* Open by the rules (new, or drawn whole since the person came): the newest bare, the others with a way to fold;
+           the person's own choice, open or folded, before all. */
+        const picked = choice.get(item.id);
+        const byRule = item.last || item.turn || visitOpen.has(item.id);
+        if (picked === undefined && item.last) return item.short ? [shortLine(), whole2()] : [whole2()];
+        const isOpen = picked ?? byRule;
         if (item.short) {
             if (isOpen) return [shortLine(), whole2(), more('see-details', true)];
             return [shortLine(false), ...important(blocks).map((b) => paint2.blocks([b], el('div', 'parley-md'))), more('see-details', false)];
@@ -4765,7 +4771,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
        A reaction button shown by a tap is not in it: it is on the node, which is kept. */
     const idsOf = (row, out = []) => { if (row?.id) out.push(String(row.id)); for (const x of Array.isArray(row?.items) ? row.items : []) idsOf(x, out); return out; };
     const sigOf = (row) => {
-        const own = idsOf(row).map((id) => `${expanded.has(id) ? 'e' : ''}${foldWait.has(id) ? 'w' : ''}${foldDone.has(id) ? 'd' : ''}`).join('');
+        const own = idsOf(row).map((id) => `${choice.has(id) ? (choice.get(id) ? 'e' : 'f') : ''}${visitOpen.has(id) ? 'v' : ''}`).join('');
         return `${own}|${JSON.stringify(row)}`;
     };
     /* The thread made to hold these nodes in this order, moving only those that are not in their place:
@@ -4811,24 +4817,19 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         /* The times written with a zone too: their way, their zone, and today (a time of today says no day). */
         const whole = JSON.stringify([v.view, small, searching ? query.value : '', older, timesAs, zoneNow(), formatter('en-CA', { timeZone: zoneNow(), dateStyle: 'short' }).format(new Date())]);
         /* Each row by what it shows and what the reader did to it; the rest of the view (its items, already in the rows, apart). */
+        /* What is new now (the latest turn, the newest, what came since the person last looked): whole, and whole until they come back. */
+        const said2 = []; const walk = (r) => { if (r?.type === 'message' && r.from === 'agent' && r.id) said2.push({ r, at: Number.isFinite(r.written) ? r.written : r.at }); for (const x of Array.isArray(r?.items) ? r.items : []) walk(x); };
+        for (const r of v.rows) walk(r);
+        for (const { r, at } of said2) if (r.last || r.turn || (seenAt !== null && Number.isFinite(at) && at > seenAt)) visitOpen.add(r.id);
+        /* Looked at: what came up to now is read (the page shown), on this device. */
+        if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+            const newest = Math.max(-Infinity, ...said2.map((x) => x.at).filter(Number.isFinite));
+            if (Number.isFinite(newest) && (seenAt === null || newest > seenAt)) { seenAt = newest; keepFolds(); }
+        }
         const sigs = v.rows.map(sigOf);
         const mark = `${whole}\n${JSON.stringify({ ...v, rows: undefined, items: v.items.length })}\n${sigs.join('\n')}`;
         if (mark === shown) { anchor = null; return; }
         shown = mark;
-        /* #87: did a newer agent message just push the previous newest up? Then that one waits, whole, to leave the screen. */
-        const foldsWere = foldWait.size;
-        const curLast = v.rows.find((r) => r.type === 'message' && r.last)?.id ?? null;
-        if (foldFrom !== null && curLast !== null && curLast !== foldFrom
-            && !foldDone.has(foldFrom) && !foldWait.has(foldFrom)
-            && v.rows.some((r) => r.id === foldFrom && r.type === 'message' && r.from === 'agent' && foldsAway(r))
-            && foldWorthIt(foldFrom)) {
-            foldWait.add(foldFrom);
-            /* On screen, still as last drawn, while it was the newest: seen already. */
-            if (inSight(foldFrom)) foldSeen.add(foldFrom);
-        }
-        if (curLast !== null) foldFrom = curLast;
-        /* A message that began to wait is drawn in its row: that row is made again. */
-        if (foldWait.size !== foldsWere) sigs.splice(0, sigs.length, ...v.rows.map(sigOf));
         switcher.set(v.view);
         status.hidden = !v.status;
         if (v.status) { status.dataset.state = v.status.state; status.textContent = v.status.text; status.title = [v.status.text, v.status.when].filter(Boolean).join(' - '); }
@@ -4890,7 +4891,6 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         if (paging) { thread.scrollTop = Math.max(0, thread.scrollHeight - anchor); anchor = null; }
         if (searching) { mark2(moveToLast); moveToLast = false; }
         if (paging) { /* kept where it was, above */ } else if (atBottom && !searching) { bottom(); sticky = true; awayCount = 0; paintJump(); requestAnimationFrame(bottom); } else if (!searching) thread.scrollTop = keep;
-        lookSoon();
     }
     function paintLease(l) {
         leaseBar.hidden = !l || l.until <= Date.now();
@@ -4966,53 +4966,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     /* 29-11: shown when there is something to go down to -- news below, or more than a screen of thread --
        not for the last few lines. */
     const paintJump = () => { jump.hidden = sticky || (awayCount === 0 && thread.scrollHeight - thread.scrollTop - thread.clientHeight < thread.clientHeight * 0.6); jumpCount.textContent = awayCount > 0 ? String(awayCount) : ''; jumpCount.hidden = awayCount === 0; };
-    jump.addEventListener('click', () => { readerAt = Date.now(); sticky = true; awayCount = 0; bottom(); paintJump(); });
-    /* #87, 02-12: the messages waiting to fold, looked at -- on screen (the page shown): seen; seen and now off
-       the screen: folded, the reader's place kept (what folds above what is read must not move it). A message
-       never measured (no layout) is never folded: better whole than folded unseen. */
-    const inSight = (id) => {
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
-        const frame = thread.getBoundingClientRect?.(); const r = bubbleOf(id)?.getBoundingClientRect?.();
-        return Boolean(frame && r && frame.height > 0 && r.height > 0 && r.bottom > frame.top && r.top < frame.bottom);
-    };
-    const lookFolds = () => {
-        if (!foldWait.size) return;
-        const frame = thread.getBoundingClientRect?.();
-        if (!frame || !(frame.height > 0)) return;
-        const byReader = Date.now() - readerAt < READER_MS;
-        const shownNow = typeof document === 'undefined' || document.visibilityState !== 'hidden';
-        const gone = [];
-        for (const id of foldWait) {
-            const b = bubbleOf(id);
-            const r = b?.getBoundingClientRect?.();
-            if (!r || !(r.height > 0)) continue;
-            if (r.bottom > frame.top && r.top < frame.bottom) { if (shownNow) foldSeen.add(id); continue; }
-            if (byReader && foldSeen.has(id)) gone.push({ id, above: r.bottom <= frame.top, was: r.height });
-        }
-        if (!gone.length) return;
-        for (const g of gone) { foldWait.delete(g.id); foldSeen.delete(g.id); foldDone.add(g.id); }
-        const top = thread.scrollTop;
-        const wasSticky = sticky;
-        repaint();
-        if (wasSticky) return;
-        let shift = 0;
-        for (const g of gone) if (g.above) { const h = bubbleOf(g.id)?.getBoundingClientRect?.().height; if (h > 0 && h < g.was) shift += g.was - h; }
-        if (shift > 0) thread.scrollTop = Math.max(0, top - shift);
-    };
-    /* When the reader last moved the thread themselves: a scroll soon after is theirs. */
-    let readerAt = -Infinity;
-    const READER_MS = 1500;
-    const byHand = () => { readerAt = Date.now(); };
-    for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) thread.addEventListener(type, byHand, { passive: true });
-    let foldLooking = false;
-    const lookSoon = () => {
-        if (foldLooking || !foldWait.size) return;
-        foldLooking = true;
-        const go = () => { foldLooking = false; lookFolds(); };
-        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go); else setTimeout(go, 0);
-    };
-    thread.addEventListener('scroll', lookSoon, { passive: true });
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', lookSoon);
+    jump.addEventListener('click', () => { sticky = true; awayCount = 0; bottom(); paintJump(); });
     /* Painted at every move, not only when `sticky` turns: it turns within 40 px of the newest, still too near for the
        button, and a reader going further up (a finger, a wheel, slowly or in one throw) would never see it come. */
     thread.addEventListener('scroll', () => { sticky = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40; if (sticky) awayCount = 0; paintJump(); }, { passive: true });
@@ -5858,6 +5812,8 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         get side() { return side; }, set side(given) { setSide(given); },
         get folded() { return panel ? (beside() ? panelFolded : !panelSheet) : true; }, set folded(v) { panelFolded = Boolean(v); if (panelFolded && panelSheet) showSheet(false); placePanel(); },
         get layers() { return steps.open; },
-        destroy() { untaps(); steps.destroy(); gone = true; stopReading(); for (const x of sendings) clearTimeout(x.wait); quiet(); letGo([]); for (const u of urls) try { URL.revokeObjectURL(u); } catch { /* gone */ } document.removeEventListener('pointerdown', away); document.removeEventListener('visibilitychange', lookSoon); document.removeEventListener('pointerdown', awayFromSheet); clearTimeout(hush); if (timer) clearInterval(timer); clearTimeout(hiding); watch?.disconnect(); settle?.disconnect(); watchQuick?.disconnect(); seeing?.disconnect(); root.replaceChildren(); root.classList.remove('parley'); delete root.dataset.view; delete root.dataset.panel; },
+        /* The person comes back to the chat (an application that keeps it drawn meanwhile): what is old and long folds now. */
+        back() { visitOpen.clear(); repaint(); },
+        destroy() { untaps(); steps.destroy(); gone = true; stopReading(); for (const x of sendings) clearTimeout(x.wait); quiet(); letGo([]); for (const u of urls) try { URL.revokeObjectURL(u); } catch { /* gone */ } document.removeEventListener('pointerdown', away); document.removeEventListener('pointerdown', awayFromSheet); clearTimeout(hush); if (timer) clearInterval(timer); clearTimeout(hiding); watch?.disconnect(); settle?.disconnect(); watchQuick?.disconnect(); seeing?.disconnect(); root.replaceChildren(); root.classList.remove('parley'); delete root.dataset.view; delete root.dataset.panel; },
     };
 }

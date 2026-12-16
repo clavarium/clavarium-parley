@@ -292,6 +292,8 @@
 .parley .parley-unfold::after { content: " \25BE"; }
 .parley .parley-unfold[aria-expanded="true"]::after { content: " \25B4"; }
 .parley .parley-unfold:hover { color: var(--parley-text); text-decoration: underline; text-underline-offset: 3px; }
+/* On touch (16-12): a full fingertip, the width of the bubble. */
+@media (pointer: coarse) { .parley .parley-unfold { min-height: 44px; align-self: stretch; text-align: left; } }
 .parley-md + .parley-md { margin-top: .5em; }
 /* Badges: a word with its meaning, in its colour, readable in both themes. */
 .parley-badge { display: inline-block; padding: 0 .5em; border-radius: 999px; font-size: .8em; font-weight: 600; line-height: 1.5; vertical-align: .05em; border: 1px solid currentColor; white-space: nowrap; }
@@ -306,21 +308,10 @@
 .parley-secret-forget { all: unset; cursor: pointer; display: inline-grid; place-items: center; width: 1.35em; height: 1.35em; border-radius: 5px; color: var(--parley-dim); line-height: 1; }
 .parley-secret-forget:hover, .parley-secret-forget:focus-visible { background: color-mix(in srgb, var(--parley-caution) 22%, transparent); color: var(--parley-caution); outline: none; }
 .parley-secret-forget .parley-sign { width: .95em; height: .95em; }
-/* #87: the slow "folding soon" countdown bar under a message on its way out. */
-/* #115: the countdown bar has the shape and the place of the button the message folds into
-   ("See the detail"): a pill under the text, so the fold reads as one gesture; its fill clear. */
+/* A pill (#115; once also #87's "folding soon" countdown, gone 16-12: nothing folds under the reader's eyes). */
 .parley-fold { position: relative; overflow: hidden; display: inline-flex; align-items: center; min-height: 2.6em; min-width: 14em; margin-top: .45em; padding: 0 1.1em;
   border: 1px solid var(--parley-line); border-radius: 999px; background: var(--parley-agent); color: var(--parley-text); font: 600 .95em inherit; text-align: left; cursor: pointer; }
 .parley-fold:hover, .parley-fold:focus-visible { color: var(--parley-text); border-color: var(--parley-action); outline: none; }
-.parley-fold-fill { position: absolute; inset: 0; width: 0; background: color-mix(in srgb, var(--parley-action) 32%, transparent); border-right: 2px solid var(--parley-action); animation-name: parley-fold-count; animation-timing-function: linear; animation-fill-mode: forwards; }
-.parley-fold-label { position: relative; }
-/* As the message slides shut (its max-height eased in JS), the bar fades with it. */
-.parley-fold.parley-fold-going { opacity: 0; transition: opacity .3s ease; pointer-events: none; }
-/* #183: the bar comes in softly, it does not pop up. */
-.parley-fold.parley-fold-new { animation: parley-fold-in .4s ease both; }
-@keyframes parley-fold-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
-@keyframes parley-fold-count { from { width: 0; } to { width: 100%; } }
-@media (prefers-reduced-motion: reduce) { .parley-fold-fill { animation: none; width: 100%; } }
 /* The alerts of GitHub, as boxes. */
 .parley-callout { --parley-c: var(--parley-note); border-left: 4px solid var(--parley-c); border-radius: 6px; padding: .5em .8em; background: color-mix(in srgb, var(--parley-c) 9%, transparent); }
 .parley-callout[data-kind="tip"] { --parley-c: var(--parley-tip); }
