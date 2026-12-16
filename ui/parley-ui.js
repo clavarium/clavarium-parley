@@ -76,6 +76,8 @@
  *                          the same way. A time without a zone, a date
  *                          alone, a link, a path and code are never touched
  *   agentName              optional: the agent's name, said above its messages
+ *   viewer                 optional: who looks (an id, or a function giving it): a person's words typed by
+ *                          somebody else (their `writer`) are named, one's own never (16-12)
  *                          (default: the neutral word of the dictionary)
  *   agentTool              optional: which tool it is, said small beside its
  *                          name in the detailed view
@@ -933,7 +935,7 @@ const openQuestion = (m, answered) => m.kind === 'ask' && m.from !== 'person' &&
    it stopped), `group` (lines of the application of one topic, in the simple
    view), `now` (what it does now, with the steps of this turn before it),
    `waits` (it waits for the person). `items`: the messages alone. */
-export function view(data, { words = {}, view: as = 'simple', now = Date.now(), locale, agentName, agentTool, receivedAfter = RECEIVED_MS, noAnswerAfter = NO_ANSWER_MS } = {}) {
+export function view(data, { words = {}, view: as = 'simple', now = Date.now(), locale, agentName, agentTool, receivedAfter = RECEIVED_MS, noAnswerAfter = NO_ANSWER_MS, viewer } = {}) {
     const detailed = as === 'detailed';
     const all = Array.isArray(data?.messages) ? data.messages.filter((m) => m && typeof m === 'object') : [];
     const answered = new Set(all.filter((m) => m.from === 'person').map((m) => m.answers).filter(Boolean));
@@ -1026,6 +1028,8 @@ export function view(data, { words = {}, view: as = 'simple', now = Date.now(), 
             /* Said by another speaker of the person's side (a voice box, #215), by its name of the moment. */
             by: m.by && typeof m.by.name === 'string' ? cut(m.by.place ? `${m.by.name} \u00b7 ${m.by.place}` : m.by.name, 80) : '',
             byWhy: person && m.by && typeof m.by.why === 'string' ? cut(m.by.why, 120) : '',
+            /* Who typed it, of the person's side (16-12): named for the others only (below). */
+            writer: person && !m.by && m.writer && typeof m.writer.id === 'string' && m.writer.id ? { id: m.writer.id, name: cut(String(m.writer.name || m.writer.id), 80) } : null,
             /* A voice box speaking (#215): a small speaker beside its name (03-11). */
             byBox: Boolean(m.by && (m.by.kind === 'box' || (person && !m.by.kind))),
             /* Its small sign, beside its name, where several speak (a room, what came from one): its letter and colour (06-11). */
@@ -1089,11 +1093,16 @@ export function view(data, { words = {}, view: as = 'simple', now = Date.now(), 
     let side = '';
     /* Only the person and its AI here (18-11, the owner): the AI is not named either -- the sides say who speaks. Its
        name comes back once anyone else speaks in the thread (a voice box, a key, another AI). */
-    const others = items.some((it) => it.by);
+    /* NAMES AS SEEN BY WHOEVER LOOKS (16-12, the owner): a person's words carry who typed them (writer); one's own
+       are never named, anybody else's are. Not told who looks: named only where several people wrote. */
+    const me = typeof viewer === 'string' && viewer ? viewer.toLowerCase() : '';
+    const writers = new Set(items.filter((it) => it.writer).map((it) => it.writer.id.toLowerCase()));
+    const named = (it) => Boolean(it.writer) && (me ? it.writer.id.toLowerCase() !== me : writers.size > 1);
+    const others = items.some((it) => it.by || named(it));
     for (const item of items) {
         /* A voice box is a speaker of its own (#215): named by itself, never "You". */
-        const who = item.from === 'system' ? '' : item.by ? `by:${item.by}` : item.from;
-        item.name = who && who !== side ? (item.by ? item.by : who === 'person' || !others ? '' : agentName2) : '';   /* the person here: no « You » (03-11), their side says it */
+        const who = item.from === 'system' ? '' : item.by ? `by:${item.by}` : item.writer ? `writer:${item.writer.id.toLowerCase()}` : item.from;
+        item.name = who && who !== side ? (item.by ? item.by : named(item) ? item.writer.name : item.from === 'person' || !others ? '' : agentName2) : '';   /* the person here: no « You » (03-11), their side says it */
         side = who;
     }
     /* It waits, its last word a message that is not a question with choices: a
@@ -1501,6 +1510,8 @@ export function pastedName(file, now = new Date()) {
 }
 
 const el = (tag, className, text) => { const e = document.createElement(tag); if (className) e.className = className; if (text !== undefined) e.textContent = text; return e; };
+/* tap-exempt (16-12): what follows the finger itself (a grip, a pan, a drawing) -- the kit's tapTolerant leaves it. */
+const tapOff = (e) => { e.dataset.tap = 'off'; return e; };
 /* A speaker's small sign: its letter on its colour, as the application draws it elsewhere. */
 const lookSign = (look) => { const s = el('span', 'parley-look', look.initial); s.style.setProperty?.('--h', String(look.hue)); s.dataset.hue = String(look.hue); s.setAttribute('aria-hidden', 'true'); return s; };
 const button = (text, className, act) => { const b = el('button', className, text); b.type = 'button'; b.addEventListener('click', act); return b; };
@@ -2013,6 +2024,7 @@ function painter(ctx) {
             /* A finger held on it: what was written, a few seconds; the browser may select it as well. */
             let held = null; let back = null;
             const drop = () => { clearTimeout(held); held = null; };
+            /* tap-ok: a long press shows what was written (16-12). */
             e.addEventListener('pointerdown', (event) => {
                 if (event.pointerType === 'mouse') return;
                 drop(); held = setTimeout(() => { held = null; clearTimeout(back); e.textContent = x.written; e.dataset.showing = 'written'; back = setTimeout(() => { e.textContent = x.text; delete e.dataset.showing; }, 4000); }, PRESS_MS);
@@ -2810,12 +2822,15 @@ function zoomer(root, words, steps) {
     stage.addEventListener('wheel', (event) => { event.preventDefault(); const r = stage.getBoundingClientRect(); const q = k(); zoomTo(s * Math.exp(-event.deltaY * 0.0015), (event.clientX - r.left) / q, (event.clientY - r.top) / q); }, { passive: false });
     /* Two fingers on the picture are the picture's: the browser does not zoom the page with them. */
     const mine = (event) => { if (event.touches && event.touches.length >= 2 && event.cancelable) event.preventDefault(); };
+    /* tap-ok: the stage, data-tap off below (16-12). */
     stage.addEventListener('touchstart', mine, { passive: false });
     stage.addEventListener('touchmove', mine, { passive: false });
     stage.addEventListener('gesturestart', (event) => event.preventDefault?.(), { passive: false });
     /* Fingers and a mouse: one moves (or swipes), two pinch, a double tap zooms, one tap closes. */
     const pointers = new Map();
     let pinch = null; let start = null; let lastTap = 0; let tapping;
+    /* tap-exempt (16-12): panned and pinched by the finger itself (the kit's tapTolerant leaves it). */
+    stage.dataset.tap = 'off';
     stage.addEventListener('pointerdown', (event) => {
         stage.setPointerCapture?.(event.pointerId);
         pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -2951,6 +2966,8 @@ function annotator(words, steps) {
         canvas.style.width = `${Math.floor(canvas.width * k)}px`; canvas.style.height = `${Math.floor(canvas.height * k)}px`;
     };
     const at = (event) => { const r = canvas.getBoundingClientRect(); return [(event.clientX - r.left) * (canvas.width / (r.width || 1)), (event.clientY - r.top) * (canvas.height / (r.height || 1))]; };
+    /* tap-exempt (16-12): drawn on by the finger itself. */
+    canvas.dataset.tap = 'off';
     canvas.addEventListener('pointerdown', (event) => {
         if (event.button !== undefined && event.button !== 0) return;
         event.preventDefault();
@@ -3423,7 +3440,7 @@ export function requestBlock(list, ctx = {}) {
 
 export function mount(root, { load, send, words = {}, open, terminal, remind, view: first = 'simple', onView, every = 3000, locale,
     voice: speaking, autoSend = false, onAutoSend, autoSendMs = AUTO_SEND_MS, onAutoSendMs, stopOnSend: stopOnSendGiven, onStopOnSend, wake: wakeGiven = false, onWake, wakeEnd: wakeEndGiven = [], readAloud: readAloudGiven = false, onReadAloud, replies: ready = [], enter = 'auto', touch, attach, act,
-    markdown: rich = false, picture, diagram, highlight, agentName, agentTool, react, reactions: offered = REACTIONS,
+    markdown: rich = false, picture, diagram, highlight, agentName, agentTool, react, reactions: offered = REACTIONS, viewer: viewerGiven,
     secrets: liveSecrets = {}, forget,
     receivedAfter = RECEIVED_MS, noAnswerAfter = NO_ANSWER_MS, back = true, draft: draftKey = '', math: mathGiven, refs: zoneRefs,
     window: shownAtFirst, search: searchAll, side: sideGiven, card: toCard, pin: pinHook, schemes: schemesGiven,
@@ -3439,6 +3456,8 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     let as = VIEWS.includes(first) ? first : 'simple';
     let shown = '';
     let count = 0;
+    /* Who looks (16-12): given, or asked each time (a page that learns it later). */
+    const viewerNow = () => { try { const v = typeof viewerGiven === 'function' ? viewerGiven() : viewerGiven; return typeof v === 'string' ? v : ''; } catch { return ''; } };
     let latest;
     /* When the thread was last worked out (view()): a look that brings nothing works it out again only after a while. */
     let viewedAt = 0;
@@ -3482,6 +3501,9 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     /* A page put before what is shown: how far from the bottom the reader was, kept. */
     let anchor = null;
     root.classList.add('parley');
+    /* A tap whose finger moved a little still clicks, once (16-12, the kit): every button of the chat -- its bar (mic,
+       send, attach), its menu, the choices of a card, the speaker of a message. */
+    const untaps = globalThis.parleyKit?.tapTolerant?.(root) ?? (() => {});
     const top = el('div', 'parley-top');
     const status = el('p', 'parley-status'); status.setAttribute('role', 'status');
     const repaint = () => { shown = ''; if (latest) paint(latest); };
@@ -3571,6 +3593,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     prefsButton.addEventListener('click', () => showPrefs(prefsMenu.hidden));
     prefs.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !prefsMenu.hidden) { event.preventDefault(); showPrefs(false); prefsButton.focus(); } });
     const away = (event) => { if (!prefsMenu.hidden && !(event.target instanceof Node && prefs.contains(event.target))) showPrefs(false); };
+    /* tap-ok: a press outside closes it (16-12). */
     document.addEventListener('pointerdown', away);
     /* THE PANEL BESIDE THE THREAD (`side`): a list the application gives, a
        tick and a click handed back to it. Wide: beside the thread, folded on
@@ -3620,6 +3643,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     };
     panelButton.addEventListener('click', () => panelFold(beside() ? !panelFolded : panelSheet));
     const awayFromSheet = (event) => { if (panelSheet && event.target instanceof Node && !panelBox.contains(event.target) && !panelButton.contains(event.target)) showSheet(false); };
+    /* tap-ok: a press outside closes it (16-12). */
     document.addEventListener('pointerdown', awayFromSheet);
     panelBox.addEventListener('keydown', (event) => { if (event.key === 'Escape' && panelSheet) { event.preventDefault(); showSheet(false); panelButton.focus(); } });
     const checkedNow = (item) => (ticking.has(item.id) ? ticking.get(item.id).on : item.checked);
@@ -3935,8 +3959,9 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
             case 'rank': {
                 if (a.value === undefined) a.value = [...x.items];
                 const list = el('ol', 'parley-input-rank');
-                const paintRank = () => { list.replaceChildren(...a.value.map((it, i) => { const li = el('li'); const up = button('↑', '', () => { if (i) { a.value.splice(i - 1, 0, a.value.splice(i, 1)[0]); paintRank(); say2(); } }); up.setAttribute('aria-label', said(words, 'rank-up')); const down = button('↓', '', () => { if (i < a.value.length - 1) { a.value.splice(i + 1, 0, a.value.splice(i, 1)[0]); paintRank(); say2(); } }); down.setAttribute('aria-label', said(words, 'rank-down')); li.dataset.i = String(i); li.append(el('span', 'parley-input-rank-grip', '⋮⋮'), el('span', 'parley-input-rank-n', String(i + 1)), el('span', 'parley-input-rank-t', it), up, down); return li; })); };
+                const paintRank = () => { list.replaceChildren(...a.value.map((it, i) => { const li = el('li'); const up = button('↑', '', () => { if (i) { a.value.splice(i - 1, 0, a.value.splice(i, 1)[0]); paintRank(); say2(); } }); up.setAttribute('aria-label', said(words, 'rank-up')); const down = button('↓', '', () => { if (i < a.value.length - 1) { a.value.splice(i + 1, 0, a.value.splice(i, 1)[0]); paintRank(); say2(); } }); down.setAttribute('aria-label', said(words, 'rank-down')); li.dataset.i = String(i); li.append(tapOff(el('span', 'parley-input-rank-grip', '⋮⋮')), el('span', 'parley-input-rank-n', String(i + 1)), el('span', 'parley-input-rank-t', it), up, down); return li; })); };
                 /* Dragged into place: by its grip with a finger, anywhere on it with a mouse; the others make room as it passes. */
+                /* tap-ok: dragged by its grip (data-tap off); its buttons act on click (16-12). */
                 list.addEventListener('pointerdown', (e) => {
                     const li = e.target.closest?.('li'); if (!li || e.target.closest('button') || e.button > 0) return;
                     if (e.pointerType !== 'mouse' && !e.target.closest('.parley-input-rank-grip')) return;
@@ -4571,6 +4596,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         });
         replyB.addEventListener('click', () => { const t = target; close(); if (!t) return; replyTo = { id: t.id, text: cut(t.short || t.text, 90), auto: false }; dismissed.delete(t.id); paintReply(); focusBox(); });
         box.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); close(); } });
+        /* tap-ok: a press outside closes it (16-12). */
         document.addEventListener('pointerdown', (event) => { if (!box.hidden && !(event.target instanceof Node && box.contains(event.target)) && !(event.target instanceof Element && event.target.closest('.parley-react-open, .parley-reaction'))) close(); });
         return {
             box,
@@ -4774,7 +4800,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         latest = data;
         paintQuick();
         paintSuggest();
-        const v = view(data, { words, view: as, locale, agentName, agentTool, receivedAfter, noAnswerAfter });
+        const v = view(data, { words, view: as, locale, agentName, agentTool, receivedAfter, noAnswerAfter, viewer: viewerNow() });
         viewedAt = Date.now();
         paintReply(v);
         paintPins(v.pins);
@@ -4918,6 +4944,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     pinsNewest.addEventListener('click', () => { if (pinsNewest.dataset.id) goPin(pinsNewest.dataset.id); });
     pinsMore.addEventListener('click', () => showPins(pinsList.hidden));
     pinsBar.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !pinsList.hidden) { event.preventDefault(); showPins(false); pinsMore.focus?.(); } });
+    /* tap-ok: a press outside closes it (16-12). */
     document.addEventListener('pointerdown', (event) => { if (!pinsList.hidden && !(event.target instanceof Node && pinsBar.contains(event.target))) showPins(false); });
     /* Pin or unpin, through the application; the bar and the marks follow the next look. */
     async function pinning(id, on) {
@@ -5042,7 +5069,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         return fetching;
     }
     /* The messages as last drawn. */
-    const latestItems = () => (latest ? view(latest, { words, view: as, locale, agentName, agentTool, receivedAfter, noAnswerAfter }).items : []);
+    const latestItems = () => (latest ? view(latest, { words, view: as, locale, agentName, agentTool, receivedAfter, noAnswerAfter, viewer: viewerNow() }).items : []);
     /* ONE MESSAGE SHOWN: the thread scrolled to it, and it marked a moment. */
     const rowFor = (id) => [...thread.querySelectorAll('.parley-said, .parley-system')].find((b) => b.dataset.id === id);
     function pointAt(id) {
@@ -5164,6 +5191,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
        finger or a pen fires the same event (Android): it is left to the browser,
        that selects the text to copy it; the reactions are the button's. */
     let pointer = '';
+    /* tap-ok: notes the kind of pointer (16-12). */
     thread.addEventListener('pointerdown', (event) => { pointer = event.pointerType ?? ''; });
     thread.addEventListener('contextmenu', (event) => {
         if (typedIn(event.target)) return;
@@ -5202,6 +5230,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     let hiding;
     /* A short tap on a message, on a touch screen: its button and time shown a few seconds (a tap again, hidden). */
     let tapped = null;
+    /* tap-ok: its own tap on a message (shows its time); buttons excluded (16-12). */
     thread.addEventListener('pointerdown', (event) => { tapped = event.pointerType === 'mouse' ? null : { x: event.clientX, y: event.clientY, at: Date.now() }; }, { passive: true });
     thread.addEventListener('pointerup', (event) => {
         const was = tapped; tapped = null;
@@ -5292,6 +5321,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         typing = document.activeElement === box;
         if (typing) event.preventDefault();
     };
+    /* tap-ok: keeps the keyboard; acts on nothing (16-12). */
     for (const zone of [form, quickRow, prefs, thread, pendingRow, replyRow]) { zone.addEventListener('pointerdown', keep); zone.addEventListener('mousedown', keep); }
     const stayIn = () => { if (typing && document.activeElement !== box) box.focus({ preventScroll: true }); typing = false; };
     /* What is about to go with the message: pictures as pictures, other files as cards; each can be taken away. */
@@ -5828,6 +5858,6 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         get side() { return side; }, set side(given) { setSide(given); },
         get folded() { return panel ? (beside() ? panelFolded : !panelSheet) : true; }, set folded(v) { panelFolded = Boolean(v); if (panelFolded && panelSheet) showSheet(false); placePanel(); },
         get layers() { return steps.open; },
-        destroy() { steps.destroy(); gone = true; stopReading(); for (const x of sendings) clearTimeout(x.wait); quiet(); letGo([]); for (const u of urls) try { URL.revokeObjectURL(u); } catch { /* gone */ } document.removeEventListener('pointerdown', away); document.removeEventListener('visibilitychange', lookSoon); document.removeEventListener('pointerdown', awayFromSheet); clearTimeout(hush); if (timer) clearInterval(timer); clearTimeout(hiding); watch?.disconnect(); settle?.disconnect(); watchQuick?.disconnect(); seeing?.disconnect(); root.replaceChildren(); root.classList.remove('parley'); delete root.dataset.view; delete root.dataset.panel; },
+        destroy() { untaps(); steps.destroy(); gone = true; stopReading(); for (const x of sendings) clearTimeout(x.wait); quiet(); letGo([]); for (const u of urls) try { URL.revokeObjectURL(u); } catch { /* gone */ } document.removeEventListener('pointerdown', away); document.removeEventListener('visibilitychange', lookSoon); document.removeEventListener('pointerdown', awayFromSheet); clearTimeout(hush); if (timer) clearInterval(timer); clearTimeout(hiding); watch?.disconnect(); settle?.disconnect(); watchQuick?.disconnect(); seeing?.disconnect(); root.replaceChildren(); root.classList.remove('parley'); delete root.dataset.view; delete root.dataset.panel; },
     };
 }

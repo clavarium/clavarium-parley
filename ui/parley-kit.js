@@ -5,6 +5,7 @@
  *   StatusDot  how a thing is, in one point: ONE colour = ONE meaning, everywhere, both themes (the charter, § 9)
  *   InlineConfirm  asked in place, one line: what is lost, then Cancel, then the action (the charter, § 5: « Annuler Envoyer »)
  *   Segmented  one of a few (2 to 4, the charter): buttons side by side, the chosen one pressed (aria-pressed); arrow keys
+ *   tapTolerant  a tap whose finger moved a little still clicks, once (16-12): installed once on a page or a part of one
  *
  * A plain script, no import, no export: a page loads it with <script src>, Parley with `import './parley-kit.js'`;
  * both find it at globalThis.parleyKit (loaded twice: the first one kept). Its look: parley-ui.css (.parley-switch,
@@ -188,5 +189,70 @@
         return g;
     }
 
-    globalThis.parleyKit = { Switch, StatusDot, STATES, stateOf, InlineConfirm, Segmented };
+    /* A TAP THAT MOVED A LITTLE (16-12, the owner: « le doigt bouge un peu pendant le tap, le micro ne démarre pas »):
+       a touch browser drops the click once the finger slid past its own slop. Installed ONCE on a page (or a part of
+       one), it covers every button, link and row under it: a finger (or a pen) down then up within SLOP px of where
+       it went down, or still on what it pressed, quickly (MAX_MS), and no click came of it -> that thing is clicked,
+       once. A click that comes after all is swallowed (never twice). Never for: a scroll (the browser cancels the
+       pointer: no up), a field, what follows the finger itself (a pan, a drawing, a grip: marked data-tap="off"), a selection made, a long press. A mouse
+       and the keyboard: untouched (their click is the browser's). Gives back what takes it off. */
+    const SLOP = 24, MAX_MS = 700, WAIT_MS = 120, LATE_MS = 800;
+    const NOT_TAPS = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [data-tap="off"]';
+    function tapTolerant(root = globalThis.document, { slop = SLOP, maxMs = MAX_MS, wait = WAIT_MS } = {}) {
+        if (!root || typeof root.addEventListener !== 'function') return () => {};
+        if (root.parleyTaps) return () => {}; /* already there: its first installer takes it off */
+        let down = null; let pending = null; let rescued = null; let ours = false;
+        const near = (a, b) => Math.hypot((a.clientX ?? 0) - (b.clientX ?? 0), (a.clientY ?? 0) - (b.clientY ?? 0)) <= slop;
+        const inside = (el, e) => { const r = el.getBoundingClientRect?.(); return Boolean(r && r.width && r.height) && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
+        const related = (el, t) => Boolean(el && t) && (el === t || (typeof el.contains === 'function' && el.contains(t)) || (typeof t.contains === 'function' && t.contains(el)));
+        const onDown = (e) => {
+            /* A new press: whatever came late for the last one has come (a quick second tap is its own). */
+            pending = null; rescued = null;
+            if (e.pointerType !== 'touch' && e.pointerType !== 'pen') { down = null; return; }
+            if (e.isPrimary === false) { down = null; return; }
+            const t = e.target;
+            down = t && typeof t.closest === 'function' && !t.closest(NOT_TAPS) ? { id: e.pointerId, el: t, clientX: e.clientX, clientY: e.clientY, at: Date.now() } : null;
+        };
+        const onUp = (e) => {
+            const d = down; down = null;
+            /* Installed on a page and on a part of it (Clavarium's page, Parley's chat): one gesture, one of them. */
+            if (!d || e.parleyTap) return;
+            e.parleyTap = true;
+            if (e.pointerId !== d.id || Date.now() - d.at > maxMs) return;
+            if (!near(d, e) && !inside(d.el, e)) return;
+            const sel = globalThis.getSelection?.();
+            if (sel && typeof sel === 'object' && sel.isCollapsed === false) return;
+            const p = { el: d.el };
+            pending = p;
+            setTimeout(() => {
+                if (pending !== p) return;
+                pending = null;
+                if (!p.el.isConnected || p.el.closest?.('[disabled]')) return;
+                rescued = { el: p.el, until: Date.now() + LATE_MS };
+                /* An icon in a button (an <svg>) has no click of its own: the nearest thing that has one. */
+                let hit = p.el; while (hit && typeof hit.click !== 'function') hit = hit.parentNode;
+                if (!hit) return;
+                ours = true;
+                try { hit.click(); } finally { ours = false; }
+            }, wait);
+        };
+        const onCancel = () => { down = null; };
+        const onClick = (e) => {
+            if (ours) return;
+            /* Its own click came: nothing to do for it. */
+            if (pending && related(pending.el, e.target)) { pending = null; return; }
+            /* Clicked already for it: the late one swallowed. */
+            if (rescued && Date.now() <= rescued.until && related(rescued.el, e.target)) {
+                rescued = null;
+                e.preventDefault?.(); e.stopImmediatePropagation?.(); e.stopPropagation?.();
+            }
+        };
+        const on = { pointerdown: onDown, pointerup: onUp, pointercancel: onCancel, click: onClick };
+        for (const [type, fn] of Object.entries(on)) root.addEventListener(type, fn, true);
+        const off = () => { for (const [type, fn] of Object.entries(on)) root.removeEventListener(type, fn, true); delete root.parleyTaps; };
+        root.parleyTaps = { off };
+        return off;
+    }
+
+    globalThis.parleyKit = { Switch, StatusDot, STATES, stateOf, InlineConfirm, Segmented, tapTolerant };
 })();
