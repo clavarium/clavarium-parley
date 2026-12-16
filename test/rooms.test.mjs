@@ -68,7 +68,7 @@ test('an AI in a room: told what was said there and how to answer; its answer go
         own.say('On a payé la facture ?', undefined, [], { by: { id: 'box-1', name: 'Cuisine', kind: 'box' }, room: { id: 'room-1', name: 'La maison', message: 'abcdef1234567890' } });
         const agent = bridge(dir);
         const read = agent.read();
-        assert.match(read, /In the room "La maison" \[its message there: abcdef12\], from Cuisine \(a voice box\): On a payé la facture \?/);
+        assert.match(read, /In the room "La maison" \[its message there: abcdef12\], from Cuisine \(a voice box\) \(box-1\) -- answer with room and re: this message, it goes back to them: On a payé la facture \?/);
         assert.match(read, /To answer in a room: tell .* with room: its id and re: its message there/);
         assert.match(read, /La maison \(room-1\): Cuisine \[box\] \(box-1\), Hugo \[ai\] \(hugo\)/);
         assert.match(agent.tell('Oui, le 28.', { room: 'room-1', re: 'abcdef12', to: ['box-1'] }), /Posted in the room La maison/);
