@@ -322,6 +322,7 @@ export const KEYS = Object.freeze(['send', 'placeholder', 'empty', 'view', 'simp
     'chart', 'chart-table', 'chart-show', 'chart-other', 'chart-total', 'earlier', 'media-earlier', 'panel', 'panel-show', 'panel-hide', 'panel-empty', 'panel-done', 'panel-not-saved',
     'request-preview', 'request-fold', 'request-see-all', 'request-see', 'request-outside', 'request-before', 'request-after', 'request-why', 'request-hold', 'request-undo',
     'request-accepted', 'request-refused', 'request-ended', 'request-irreversible', 'request-many', 'request-refuse-all', 'request-accept-all', 'request-accept-others', 'request-accept-n', 'request-others',
+    'request-head', 'request-head-from', 'request-group', 'request-title', 'request-yes', 'request-no-note',
     'req-quoted', 'req-a-message', 'req-a-folder', 'req-an-event', 'req-an-invitation', 'req-new-event', 'req-a-contact', 'req-a-machine', 'req-a-request', 'req-file-size', 'req-size-bytes',
     'req-size-kb', 'req-size-mb', 'req-mail-send', 'req-mail-send-to', 'req-mail-schedule', 'req-mail-schedule-to', 'req-mail-draft', 'req-mail-draft-to', 'req-mail-reply', 'req-mail-reply-on',
     'req-mail-reply-all', 'req-mail-reply-all-on', 'req-mail-forward', 'req-mail-forward-to', 'req-mail-move', 'req-mail-flag', 'req-mail-delete', 'req-keeps-none', 'req-keeps-files', 'req-leaves',
@@ -3174,6 +3175,8 @@ export function requestOf(r, { words, locale } = {}) {
         yes: actOf(r.yes), no: actOf(r.no), more: actOf(r.more),
         others: (Array.isArray(r.others) ? r.others : []).map(actOf).filter(Boolean).slice(0, 2),
         re: reOf(r.re, say),
+        /* The conversation whose AI asks (16-12), by its name of the moment: named on the card outside that chat. */
+        conv: typeof r.conv === 'string' ? cut(r.conv.replace(/\s+/g, ' ').trim(), 80) : '',
         /* AN AUTONOMY FOR A WHILE (#455): its lines, each ticked at first, and the times it may be given. */
         lease: r.lease && typeof r.lease === 'object' && strings(r.lease.lines, 20, 200).length ? { lines: strings(r.lease.lines, 20, 200),
             minutes: [...new Set((Array.isArray(r.lease.minutes) ? r.lease.minutes : []).filter((m) => Number.isInteger(m) && m > 0 && m <= 1440))].slice(0, 6) } : null,
@@ -3224,6 +3227,18 @@ function requestNo(r, ctx) {
     if (!r.no || requestHolds.has(key) || requestGone.has(key)) return;
     requestDone(key, ctx, r.no.id, 'no');
 }
+/* CLEAR FOR ALL (16-12, the owner): a card says who asks and that nothing is done without a yes -- a band
+   « The AI asks for your permission » (naming its conversation outside its own chat), the title as a question, « Yes,
+   send » filled and « No » outlined, and « No: nothing is done. » under them. Drawn here only, on the cards the
+   application makes: never from what the agent writes. */
+const requestAsk = (r, words) => (/[?？]\s*$/.test(r.title) ? r.title : said(words, 'request-title', { title: r.title }));
+const requestYesSaid = (label, words) => (/^(oui|yes)\b/i.test(label) ? label : said(words, 'request-yes', { act: label.charAt(0).toLocaleLowerCase() + label.slice(1) }));
+const requestBand = (r, ctx, words) => {
+    const conv = ctx.inChat ? '' : String(ctx.conv ?? r.conv ?? '').trim();
+    const band = el('p', 'parley-request-band');
+    band.append(icon('shield-check', 'parley-sign'), el('span', '', conv ? said(words, 'request-head-from', { conv: cut(conv, 80) }) : said(words, 'request-head')));
+    return band;
+};
 const requestIcon = (kind) => { const s = el('span', 'parley-request-icon'); s.dataset.kind = kind; s.append(icon(REQUEST_ICON[kind] ?? REQUEST_ICON.other, 'parley-sign')); return s; };
 /* The words that wait while it goes: "Send in a moment", its time running out, Undo. */
 function holdBar(h, label, words, undo) {
@@ -3306,9 +3321,11 @@ function requestSheet(r, ctx) {
     let gone = false;
     const close = () => { if (gone) return; gone = true; shade.remove(); steps.closed('request'); };
     const head = el('div', 'parley-request-sheet-head');
-    const hw = el('div', 'parley-request-hw'); hw.append(el('b', 'parley-request-title', r.title)); if (r.sub) hw.append(el('span', 'parley-request-sub', r.sub));
+    const hw = el('div', 'parley-request-hw'); hw.append(el('b', 'parley-request-title', r.state ? r.title : requestAsk(r, words))); if (r.sub) hw.append(el('span', 'parley-request-sub', r.sub));
     head.append(requestIcon(r.kind), hw);
-    sheet.append(el('span', 'parley-request-grip'), head);
+    sheet.append(el('span', 'parley-request-grip'));
+    if (!r.state) sheet.append(requestBand(r, ctx, words));
+    sheet.append(head);
     if (r.re) sheet.append(reRow(r.re, ctx, words, r.kind));
     for (const x of r.risk) { const b = el('div', 'parley-request-risk'); b.append(icon('triangle-alert', 'parley-sign'), el('span', '', x)); sheet.append(b); }
     sheet.append(requestBody(r, words, true));
@@ -3318,9 +3335,10 @@ function requestSheet(r, ctx) {
     if (!r.state && ctx.act && !requestHolds.has(key) && !requestGone.has(key)) {
         acts.append(el('span', 'parley-request-grow'));
         if (r.no) acts.append(button(r.no.label, 'parley-request-no', () => { close(); requestNo(r, ctx); }));
-        if (r.yes) acts.append(button(r.yes.label, 'parley-request-yes', () => { close(); requestYes(r, ctx); }));
+        if (r.yes) acts.append(button(requestYesSaid(r.yes.label, words), 'parley-request-yes', () => { close(); requestYes(r, ctx); }));
     }
     sheet.append(acts);
+    if (!r.state && ctx.act && r.no && !requestHolds.has(key) && !requestGone.has(key)) sheet.append(el('p', 'parley-request-no-note', said(words, 'request-no-note')));
     shade.append(sheet);
     shade.addEventListener('click', (e) => { if (e.target === shade) close(); });
     shade.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
@@ -3343,15 +3361,16 @@ export function requestCard(given, ctx = {}) {
     card.dataset.kind = r.kind; card.dataset.key = key;
     if (r.irreversible) card.dataset.irreversible = 'true';
     const paint = () => {
-        if (r.state) { card.dataset.state = r.state.decision; card.replaceChildren(requestDecided(r, words, ctx.locale, ctx)); return; }
+        if (r.state) { card.dataset.state = r.state.decision; card.removeAttribute('role'); card.removeAttribute('aria-label'); card.replaceChildren(requestDecided(r, words, ctx.locale, ctx)); return; }
+        card.setAttribute('role', 'group'); card.setAttribute('aria-label', said(words, 'request-group', { title: r.title }));
         const open = requestOpen.has(key) ? requestOpen.get(key) : ctx.open === true;
         card.dataset.open = String(open);
         const head = button('', 'parley-request-head', () => { requestOpen.set(key, !open); paint(); ctx.onFold?.(!open); });
         head.setAttribute('aria-expanded', String(open));
-        const hw = el('span', 'parley-request-hw'); hw.append(el('span', 'parley-request-title', r.title)); if (r.sub) hw.append(el('span', 'parley-request-sub', r.sub));
+        const hw = el('span', 'parley-request-hw'); hw.append(el('span', 'parley-request-title', requestAsk(r, words))); if (r.sub) hw.append(el('span', 'parley-request-sub', r.sub));
         head.append(requestIcon(r.kind), hw, el('span', 'parley-request-chev', said(words, open ? 'request-fold' : 'request-preview')));
         if (ctx.when) head.title = ctx.when;
-        const parts = [head];
+        const parts = [requestBand(r, ctx, words), head];
         if (r.re) parts.push(reRow(r.re, ctx, words, r.kind));
         for (const x of r.risk) { const b = el('div', 'parley-request-risk'); b.append(icon('triangle-alert', 'parley-sign'), el('span', '', x)); parts.push(b); }
         if (r.lease) parts.push(leaseFields(r, words, paint));
@@ -3375,11 +3394,12 @@ export function requestCard(given, ctx = {}) {
                     acts.append(dots);
                 }
                 if (r.no) { const b = button(r.no.label, 'parley-request-no', () => requestNo(r, ctx)); b.dataset.act = r.no.id; b.disabled = Boolean(gone); acts.append(b); }
-                if (r.yes) { const b = button(r.yes.label, 'parley-request-yes', () => requestYes(r, ctx)); b.dataset.act = r.yes.id; b.disabled = Boolean(gone) || (r.lease !== null && !choiceOf(r).lines.length); acts.append(b); }
+                if (r.yes) { const b = button(requestYesSaid(r.yes.label, words), 'parley-request-yes', () => requestYes(r, ctx)); b.dataset.act = r.yes.id; b.disabled = Boolean(gone) || (r.lease !== null && !choiceOf(r).lines.length); acts.append(b); }
                 if (more) acts.append(more);
             }
             if (gone) card.dataset.gone = gone; else delete card.dataset.gone;
             parts.push(acts);
+            if (ctx.act && r.no) parts.push(el('p', 'parley-request-no-note', said(words, 'request-no-note')));
         }
         card.replaceChildren(...parts);
     };
@@ -4247,7 +4267,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         return card(f, words, open, size);
     }
     const item0 = (row) => (row.type === 'message' ? row : {});
-    const requestCtx = (row) => ({ act: act ? (id, choice) => act(id, { id: row.id, text: row.text ?? '', ...(choice ? { choice } : {}) }) : null, words, steps, host: root, locale, key: row.key, time: row.time, when: row.when, schemes });
+    const requestCtx = (row) => ({ act: act ? (id, choice) => act(id, { id: row.id, text: row.text ?? '', ...(choice ? { choice } : {}) }) : null, words, steps, host: root, locale, key: row.key, time: row.time, when: row.when, schemes, inChat: true });
     function systemLine(row) {
         const line = el('div', 'parley-system'); line.dataset.from = 'system'; line.dataset.level = row.level; if (row.tone) line.dataset.tone = row.tone; line.dataset.id = row.id;
         if (row.when) line.title = row.when;
