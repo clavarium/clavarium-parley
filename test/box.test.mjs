@@ -388,6 +388,86 @@ test('a dictation that ends on its own: a long quiet sends anyway; "send when I 
     assert.deepEqual(sent, ['hello there', 'quick one']);
 });
 
+/* WOKEN, AS THE VOICE BOX (16-12): a TV woke a page and what it said was sent. Now the application's check decides,
+   the box starts empty, nobody speaking it waits startMs, and it never lasts longer than maxMs. */
+test('woken: the check says yes, it is sent; no, what was said stays in the box, not sent, and a line says so', async (t) => {
+    const { $, handle, sent, on, closed } = chat(t);
+    await settle();
+    await handle.dictate({ endWords: ['envoie'], silenceMs: 60_000, check: async () => true });
+    on().phrase('rappelle-moi demain envoie');
+    await later(10);
+    assert.deepEqual(sent, ['rappelle-moi demain']); assert.equal(closed(), 1);
+    /* Refused: the string given is the line. */
+    await handle.dictate({ endWords: ['envoie'], silenceMs: 60_000, check: async () => 'Not sent: the wake word was not heard' });
+    on().phrase('le vol aggravé a été ouvert envoie');
+    await later(10);
+    assert.deepEqual(sent, ['rappelle-moi demain'], 'nothing more sent');
+    assert.equal(closed(), 2, 'the microphone off all the same');
+    assert.equal($('.parley-box').value, 'le vol aggravé a été ouvert', 'kept in the box, to send by hand or not');
+    assert.equal($('.parley-voice').hidden, false); assert.equal($('.parley-voice').dataset.state, 'error');
+    assert.equal($('.parley-voice-said').textContent, 'Not sent: the wake word was not heard');
+    /* Typing in the box takes the line away. */
+    $('.parley-box').dispatchEvent({ type: 'input', bubbles: true, isTrusted: true, preventDefault() {}, stopPropagation() {} });
+    assert.equal($('.parley-voice').hidden, true);
+    /* A check that fails is no yes: kept, with the screen's own line. */
+    $('.parley-box').value = '';
+    await handle.dictate({ endWords: [], silenceMs: 20, check: async () => { throw new Error('offline'); } });
+    on().phrase('anything');
+    await later(80);
+    assert.deepEqual(sent, ['rappelle-moi demain']);
+    assert.equal($('.parley-voice-said').textContent, texts('en')['voice-not-sent']);
+    assert.equal(texts('fr')['voice-not-sent'], 'Pas envoyé : gardé dans la zone de saisie');
+});
+
+test('woken: nothing said, it waits startMs (not silenceMs), stops, and says nothing', async (t) => {
+    const { $, handle, sent, closed } = chat(t);
+    await settle();
+    let asked = 0;
+    await handle.dictate({ endWords: [], silenceMs: 20, startMs: 150, check: async () => { asked++; return 'no'; } });
+    await later(60);
+    assert.equal(closed(), 0, 'still waiting for a first word');
+    await later(150);
+    assert.equal(closed(), 1); assert.deepEqual(sent, []);
+    assert.equal(asked, 0, 'nothing to check'); assert.equal($('.parley-voice').hidden, true, 'and no line');
+});
+
+test('woken: never longer than maxMs -- then it ends as on a quiet, through its check', async (t) => {
+    const { handle, sent, on, closed } = chat(t);
+    await settle();
+    await handle.dictate({ endWords: [], silenceMs: 60_000, maxMs: 120, check: async () => true });
+    for (let i = 0; i < 4; i++) { on().state('hearing'); on().phrase(`flash ${i}`); await later(20); }
+    on().state('hearing');
+    assert.equal(closed(), 0);
+    await later(150);
+    assert.equal(closed(), 1); assert.deepEqual(sent, ['flash 0 flash 1 flash 2 flash 3']);
+});
+
+test('woken: a draft in the box is set aside, never sent with it, and given back', async (t) => {
+    const { $, handle, sent, on } = chat(t);
+    await settle();
+    const box = $('.parley-box');
+    box.value = 'my half-written draft';
+    await handle.dictate({ endWords: ['envoie'], silenceMs: 60_000, check: async () => true });
+    assert.equal(box.value, '', 'the dictation starts from an empty box');
+    on().phrase('quelle heure est-il envoie');
+    await later(10);
+    assert.deepEqual(sent, ['quelle heure est-il']);
+    assert.equal(box.value, 'my half-written draft', 'given back');
+    /* Refused: the draft first, what was said under it, nothing sent. */
+    await handle.dictate({ endWords: ['envoie'], silenceMs: 60_000, check: async () => 'no' });
+    on().phrase('la météo de demain envoie');
+    await later(10);
+    assert.deepEqual(sent, ['quelle heure est-il']);
+    assert.equal(box.value, 'my half-written draft\nla météo de demain');
+    /* Stopped by hand: the draft back, nothing sent. */
+    box.value = 'draft two';
+    await handle.dictate({ endWords: [], silenceMs: 60_000, check: async () => true });
+    on().phrase('half a sentence');
+    $('.parley-mic').click(); await settle();
+    assert.deepEqual(sent, ['quelle heure est-il']);
+    assert.equal(box.value, 'draft two\nhalf a sentence');
+});
+
 test('started by hand: no end word, no long quiet -- as before', async (t) => {
     const { $, sent, on, closed } = chat(t, { wake: true, onWake: () => {} });
     await settle();

@@ -45,6 +45,7 @@
   "voice-transcribing": "Writing what you said...",
   "voice-wait": "Sent as soon as it is written.",
   "voice-off": "The microphone is not available. Allow it for this site, then try again.",
+  "voice-not-sent": "Not sent: kept in the box",
   "replies": "Ready answers",
   "replies-more": "{count} more",
   "replies-less": "Less",

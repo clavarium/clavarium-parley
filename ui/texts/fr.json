@@ -45,6 +45,7 @@
   "voice-transcribing": "J'écris ce que vous avez dit...",
   "voice-wait": "Envoyé dès que c'est écrit.",
   "voice-off": "Le micro n'est pas disponible. Autorisez-le pour ce site, puis réessayez.",
+  "voice-not-sent": "Pas envoyé : gardé dans la zone de saisie",
   "replies": "Réponses toutes prêtes",
   "replies-more": "{count} de plus",
   "replies-less": "Moins",
