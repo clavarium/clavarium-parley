@@ -143,7 +143,7 @@ test('several at once: one block, a line each; Accept covers only the reversible
         assert.equal(block.querySelectorAll('.parley-requests-line').length, 3);
         assert.equal(block.querySelectorAll('.parley-requests-tag').length, 1, 'the irreversible one says so');
         const yes = block.querySelector('.parley-request-yes');
-        assert.equal(yes.textContent, 'Accept the 2 others');
+        assert.equal(yes.textContent, 'Allow the other 2');
         yes.click();
         assert.deepEqual(acted, ['allow:p', 'allow:q'], 'the irreversible one is decided alone');
         /* "See" unfolds one in the block. */
@@ -334,7 +334,7 @@ test('an autonomy is never in Accept all', () => {
     const leave = fakePage();
     try {
         const block = requestBlock([lease('L2', { irreversible: false }), mail('n')], { words: en, act: () => {} });
-        assert.equal(block.querySelector('.parley-request-yes').textContent, 'Accept the 1 others', 'even said reversible, it is decided alone');
+        assert.equal(block.querySelector('.parley-request-yes').textContent, 'Allow the other one', 'even said reversible, it is decided alone');
     } finally { leave(); }
 });
 
@@ -427,5 +427,30 @@ test('an older card’s plain label: a known English verb in the screen’s word
         assert.equal(yes('Envoyer', fr), 'Oui, envoyer', 'already in the screen’s words');
         assert.equal(yes('Oui, envoyer', fr), 'Oui, envoyer', 'a yes already: kept');
         assert.equal(yes('Forward', fr), 'Oui, transférer');
+    } finally { leave(); }
+});
+
+test('a block of requests in the approved words, its plurals right, in French and in English', () => {
+    const leave = fakePage();
+    try {
+        const fr = texts('fr');
+        const two = [mail('b1'), mail('b2', { irreversible: true, kind: 'files', title: 'Delete drafts/old' })];
+        const three = [mail('c1'), mail('c2'), mail('c3', { irreversible: true, kind: 'files', title: 'Delete drafts/old' })];
+        const all = [mail('d1'), mail('d2')];
+        const block = (list, words, key) => { const b = requestBlock(list, { act: () => {}, words, key }); document.body.append(b); return b; };
+        const yesOf = (b) => b.querySelector('.parley-request-yes').textContent;
+        const noOf = (b) => b.querySelector('.parley-request-no').textContent;
+        assert.equal(yesOf(block(two, fr, 'f1')), "Autoriser l'autre");
+        assert.equal(yesOf(block(three, fr, 'f2')), 'Autoriser les 2 autres');
+        const frAll = block(all, fr, 'f3');
+        assert.equal(yesOf(frAll), 'Tout autoriser');
+        assert.equal(noOf(frAll), 'Tout refuser');
+        assert.equal(frAll.querySelector('.parley-requests-head').textContent, '2 autorisations demandées');
+        assert.equal(yesOf(block(two, en, 'e1')), 'Allow the other one');
+        assert.equal(yesOf(block(three, en, 'e2')), 'Allow the other 2');
+        const enAll = block(all, en, 'e3');
+        assert.equal(yesOf(enAll), 'Allow all');
+        assert.equal(noOf(enAll), 'Refuse all');
+        assert.ok(!/Accept/.test(frAll.textContent + enAll.textContent), 'no « Accept » left');
     } finally { leave(); }
 });

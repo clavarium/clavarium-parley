@@ -321,7 +321,7 @@ export const KEYS = Object.freeze(['send', 'placeholder', 'empty', 'view', 'simp
     'decide', 'media', 'media-pictures', 'media-files', 'media-none', 'see-in-thread', 'done-end', 'done-end-note', 'dictated', 'said-to', 'side-now', 'side-machine', 'side-nothing', 'history-changed',
     'chart', 'chart-table', 'chart-show', 'chart-other', 'chart-total', 'earlier', 'media-earlier', 'panel', 'panel-show', 'panel-hide', 'panel-empty', 'panel-done', 'panel-not-saved',
     'request-preview', 'request-fold', 'request-see-all', 'request-see', 'request-outside', 'request-before', 'request-after', 'request-why', 'request-hold', 'request-undo',
-    'request-accepted', 'request-refused', 'request-ended', 'request-irreversible', 'request-many', 'request-refuse-all', 'request-accept-all', 'request-accept-others', 'request-accept-n', 'request-others',
+    'request-accepted', 'request-refused', 'request-ended', 'request-irreversible', 'request-many', 'request-refuse-all', 'request-accept-all', 'request-accept-others', 'request-accept-others-one', 'request-accept-n', 'request-others',
     'request-head', 'request-head-from', 'request-group', 'request-title', 'request-yes', 'request-yes-only', 'request-no-note',
     'req-quoted', 'req-a-message', 'req-a-folder', 'req-an-event', 'req-an-invitation', 'req-new-event', 'req-a-contact', 'req-a-machine', 'req-a-request', 'req-file-size', 'req-size-bytes',
     'req-size-kb', 'req-size-mb', 'req-mail-send', 'req-mail-send-to', 'req-mail-schedule', 'req-mail-schedule-to', 'req-mail-draft', 'req-mail-draft-to', 'req-mail-reply', 'req-mail-reply-on',
@@ -3212,7 +3212,7 @@ function requestYes(r, ctx, batch = '', choice = r.yes) {
     if (!r.hold) { requestDone(key, ctx, choice.id, 'yes', picked); return; }
     const ms = r.hold * 1000;
     const timer = setTimeout(() => { requestHolds.delete(key); requestDone(key, ctx, choice.id, 'yes', picked); if (batch) requestLive.get(batch)?.(); }, ms);
-    requestHolds.set(key, { until: Date.now() + ms, ms, timer, batch, label: choice.label });
+    requestHolds.set(key, { until: Date.now() + ms, ms, timer, batch, label: choice === r.yes ? requestVerb(choice.label, ctx.words) || choice.label : choice.label });
     requestLive.get(key)?.();
     if (batch) requestLive.get(batch)?.();
 }
@@ -3237,11 +3237,14 @@ const requestAsk = (r, words) => (/[?？]\s*$/.test(r.title) ? r.title : said(wo
 const REQUEST_YES_EN = Object.freeze({ send: 'send', reply: 'send', schedule: 'schedule', 'save draft': 'save-draft', forward: 'forward', move: 'move', mark: 'mark',
     delete: 'delete', remove: 'delete', create: 'create', 'create and invite': 'create-invite', change: 'change', edit: 'change', modify: 'change', add: 'add', update: 'update',
     run: 'run', type: 'type', open: 'open', write: 'write', accept: 'accept', allow: 'accept', decline: 'decline', maybe: 'maybe', answer: 'answer' });
+const requestVerb = (label, words) => {
+    const own = Object.keys(words ?? {}).some((k) => k.startsWith('req-yes-') && words[k] === label);
+    const en = REQUEST_YES_EN[String(label).trim().toLowerCase()];
+    return own ? label : en ? said(words, `req-yes-${en}`) : '';
+};
 const requestYesSaid = (label, words) => {
     if (/^(oui|yes)\b/i.test(label)) return label;
-    const own = Object.keys(words ?? {}).some((k) => k.startsWith('req-yes-') && words[k] === label);
-    const en = REQUEST_YES_EN[label.trim().toLowerCase()];
-    const verb = own ? label : en ? said(words, `req-yes-${en}`) : '';
+    const verb = requestVerb(label, words);
     return verb ? said(words, 'request-yes', { act: verb.charAt(0).toLocaleLowerCase() + verb.slice(1) }) : said(words, 'request-yes-only');
 };
 const requestBand = (r, ctx, words) => {
@@ -3444,7 +3447,7 @@ export function requestBlock(list, ctx = {}) {
             const line = el('div', 'parley-requests-line'); line.dataset.kind = r.kind; if (r.irreversible) line.dataset.irreversible = 'true';
             line.append(requestIcon(r.kind), el('span', 'parley-requests-title', r.title));
             if (r.irreversible) line.append(el('span', 'parley-requests-tag', said(words, 'request-irreversible')));
-            if (requestHolds.has(key)) line.append(el('span', 'parley-requests-tag', said(words, 'request-hold', { act: r.yes?.label ?? '' })));
+            if (requestHolds.has(key)) line.append(el('span', 'parley-requests-tag', said(words, 'request-hold', { act: requestVerb(r.yes?.label ?? '', words) || (r.yes?.label ?? '') })));
             const see = button(said(words, 'request-see'), 'parley-requests-see', () => { requestOpen.set(key, true); paint(); });
             see.setAttribute('aria-expanded', 'false'); see.title = r.title;
             line.append(see);
@@ -3461,7 +3464,7 @@ export function requestBlock(list, ctx = {}) {
             acts.append(el('span', 'parley-request-grow'));
             if (refusable.length) acts.append(button(said(words, 'request-refuse-all'), 'parley-request-no', () => { for (const r of refusable) requestNo(r, ctx); paint(); }));
             if (loose.length) {
-                const label = loose.length === pending.length ? said(words, 'request-accept-all') : said(words, 'request-accept-others', { count: loose.length });
+                const label = loose.length === pending.length ? said(words, 'request-accept-all') : said(words, loose.length === 1 ? 'request-accept-others-one' : 'request-accept-others', { count: loose.length });
                 acts.append(button(label, 'parley-request-yes', () => { for (const r of loose) requestYes(r, ctx, bkey); paint(); }));
             }
             parts.push(acts);
