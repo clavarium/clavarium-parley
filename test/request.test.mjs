@@ -225,7 +225,7 @@ test('a plain-text card, as older lines hold it, is drawn as it is in any langua
         const card = requestCard(mail('p'), { words: fr, act: () => {} });
         assert.equal(card.querySelector('.parley-request-title').textContent, 'Send “Quote p” to sales@example.com ?');
         assert.equal(card.querySelector('.parley-request-sub').textContent, 'Work mailbox · 8 lines · 1 attachment');
-        assert.equal(card.querySelector('.parley-request-yes').textContent, 'Oui, send', 'the screen’s own « Yes » around it');
+        assert.equal(card.querySelector('.parley-request-yes').textContent, 'Oui, envoyer', 'an older card’s English verb, in the screen’s words');
         assert.equal(card.querySelector('.parley-request-all').textContent, 'Tout voir', 'the screen’s own words in its language');
         assert.deepEqual(requestOf(mail('p'), { words: fr }), requestOf(mail('p')), 'plain text: words change nothing');
     } finally { leave(); }
@@ -409,5 +409,23 @@ test('buttons and words of a card in French and in English; named outside its ch
         assert.equal(done.querySelector('.parley-request-no-note'), null);
         /* No buttons (nobody to tell): no note about No either. */
         assert.equal(requestCard(mail('r'), { words: en }).querySelector('.parley-request-no-note'), null);
+    } finally { leave(); }
+});
+
+test('an older card’s plain label: a known English verb in the screen’s words, any other word left out (no « Oui, send »)', () => {
+    const leave = fakePage();
+    try {
+        const fr = texts('fr');
+        const yes = (label, words) => requestCard({ ...mail(label), yes: { id: `allow:${label}`, label } }, { words, act: () => {} }).querySelector('.parley-request-yes').textContent;
+        assert.equal(yes('Send', fr), 'Oui, envoyer');
+        assert.equal(yes('Move', fr), 'Oui, déplacer');
+        assert.equal(yes('delete', fr), 'Oui, supprimer');
+        assert.equal(yes('Run', fr), 'Oui, lancer');
+        assert.equal(yes('Frobnicate', fr), 'Oui', 'unknown: Yes alone');
+        assert.equal(yes('Frobnicate', en), 'Yes');
+        assert.equal(yes('Send', en), 'Yes, send');
+        assert.equal(yes('Envoyer', fr), 'Oui, envoyer', 'already in the screen’s words');
+        assert.equal(yes('Oui, envoyer', fr), 'Oui, envoyer', 'a yes already: kept');
+        assert.equal(yes('Forward', fr), 'Oui, transférer');
     } finally { leave(); }
 });

@@ -322,7 +322,7 @@ export const KEYS = Object.freeze(['send', 'placeholder', 'empty', 'view', 'simp
     'chart', 'chart-table', 'chart-show', 'chart-other', 'chart-total', 'earlier', 'media-earlier', 'panel', 'panel-show', 'panel-hide', 'panel-empty', 'panel-done', 'panel-not-saved',
     'request-preview', 'request-fold', 'request-see-all', 'request-see', 'request-outside', 'request-before', 'request-after', 'request-why', 'request-hold', 'request-undo',
     'request-accepted', 'request-refused', 'request-ended', 'request-irreversible', 'request-many', 'request-refuse-all', 'request-accept-all', 'request-accept-others', 'request-accept-n', 'request-others',
-    'request-head', 'request-head-from', 'request-group', 'request-title', 'request-yes', 'request-no-note',
+    'request-head', 'request-head-from', 'request-group', 'request-title', 'request-yes', 'request-yes-only', 'request-no-note',
     'req-quoted', 'req-a-message', 'req-a-folder', 'req-an-event', 'req-an-invitation', 'req-new-event', 'req-a-contact', 'req-a-machine', 'req-a-request', 'req-file-size', 'req-size-bytes',
     'req-size-kb', 'req-size-mb', 'req-mail-send', 'req-mail-send-to', 'req-mail-schedule', 'req-mail-schedule-to', 'req-mail-draft', 'req-mail-draft-to', 'req-mail-reply', 'req-mail-reply-on',
     'req-mail-reply-all', 'req-mail-reply-all-on', 'req-mail-forward', 'req-mail-forward-to', 'req-mail-move', 'req-mail-flag', 'req-mail-delete', 'req-keeps-none', 'req-keeps-files', 'req-leaves',
@@ -3232,7 +3232,18 @@ function requestNo(r, ctx) {
    send » filled and « No » outlined, and « No: nothing is done. » under them. Drawn here only, on the cards the
    application makes: never from what the agent writes. */
 const requestAsk = (r, words) => (/[?？]\s*$/.test(r.title) ? r.title : said(words, 'request-title', { title: r.title }));
-const requestYesSaid = (label, words) => (/^(oui|yes)\b/i.test(label) ? label : said(words, 'request-yes', { act: label.charAt(0).toLocaleLowerCase() + label.slice(1) }));
+/* The verb of « Yes, send » in the screen's words: a label said from its key already is; an older card's plain English
+   verb is taken back to its key; any other word is not mixed in (« Oui, send »): then « Yes » alone. */
+const REQUEST_YES_EN = Object.freeze({ send: 'send', reply: 'send', schedule: 'schedule', 'save draft': 'save-draft', forward: 'forward', move: 'move', mark: 'mark',
+    delete: 'delete', remove: 'delete', create: 'create', 'create and invite': 'create-invite', change: 'change', edit: 'change', modify: 'change', add: 'add', update: 'update',
+    run: 'run', type: 'type', open: 'open', write: 'write', accept: 'accept', allow: 'accept', decline: 'decline', maybe: 'maybe', answer: 'answer' });
+const requestYesSaid = (label, words) => {
+    if (/^(oui|yes)\b/i.test(label)) return label;
+    const own = Object.keys(words ?? {}).some((k) => k.startsWith('req-yes-') && words[k] === label);
+    const en = REQUEST_YES_EN[label.trim().toLowerCase()];
+    const verb = own ? label : en ? said(words, `req-yes-${en}`) : '';
+    return verb ? said(words, 'request-yes', { act: verb.charAt(0).toLocaleLowerCase() + verb.slice(1) }) : said(words, 'request-yes-only');
+};
 const requestBand = (r, ctx, words) => {
     const conv = ctx.inChat ? '' : String(ctx.conv ?? r.conv ?? '').trim();
     const band = el('p', 'parley-request-band');

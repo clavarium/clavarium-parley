@@ -274,6 +274,7 @@
   "request-others": "More ways to accept",
   "request-no-note": "No: nothing is done.",
   "request-yes": "Yes, {act}",
+  "request-yes-only": "Yes",
   "request-title": "{title}?",
   "request-group": "Permission asked: {title}",
   "request-head-from": "The AI of “{conv}” asks for your permission",

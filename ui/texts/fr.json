@@ -274,6 +274,7 @@
   "request-others": "Autres façons d'accepter",
   "request-no-note": "Non : rien n'est fait.",
   "request-yes": "Oui, {act}",
+  "request-yes-only": "Oui",
   "request-title": "{title} ?",
   "request-group": "Autorisation demandée : {title}",
   "request-head-from": "L'IA de « {conv} » demande votre autorisation",
