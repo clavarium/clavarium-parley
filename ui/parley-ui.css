@@ -1287,3 +1287,8 @@ button.parley-switch:focus-visible { outline: 2px solid var(--parley-switch-focu
 .parley-seg.parley-seg-quiet > button:is([aria-pressed="true"], [aria-checked="true"]) { background: var(--parley-seg-raised, var(--parley-agent, #f3f4f6)); color: var(--parley-seg-ink, var(--parley-text, #16181d)); box-shadow: 0 0 0 1px var(--parley-seg-line, var(--parley-line, #d3d7de)); }
 .parley-seg > button:focus-visible { position: relative; z-index: 2; outline: 2px solid var(--parley-seg-focus, var(--parley-action, #0b53c0)); outline-offset: 1px; }
 @media (pointer: coarse) { .parley-seg > button { min-height: 44px; } }
+
+/* A TAP THAT MOVED A LITTLE (16-12, the kit's tapTolerant): no double-tap zoom to wait for on any button; on the
+   bar's buttons (mic, send, attach...) no scroll starts either -- a finger sliding there is still a tap. */
+.parley :where(button, [role="button"]) { touch-action: manipulation; }
+.parley .parley-composer button { touch-action: none; }
