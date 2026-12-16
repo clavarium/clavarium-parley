@@ -1443,7 +1443,7 @@ export class Parley {
         return lines;
     }
 
-    say(text, answers, files = [], { via, picked, replies, about, by, room } = {}) {
+    say(text, answers, files = [], { via, picked, replies, about, by, room, aloud } = {}) {
         const given = Array.isArray(files) ? files : [];
         if (given.length > FILES_MAX) throw new RangeError(`${FILES_MAX} files at most in one message.`);
         const attached = given.map((f) => ({ path: oneLine(f?.path, 1000), name: oneLine(f?.name, 200), size: Number.isInteger(f?.size) && f.size >= 0 ? f.size : undefined, note: oneLine(f?.note, NOTE_MAX) }));
@@ -1485,6 +1485,8 @@ export class Parley {
         if (!said && attached.length === 0) throw new RangeError('Write something.');
         const entry = { id: randomUUID(), at: this.#now().toISOString(), text: said };
         if (via === 'voice') entry.via = 'voice';
+        /* Dictated, and its answer read aloud on the device that sent it (16-12): the agent is told to answer for the ear. */
+        if (via === 'voice' && aloud === true) entry.aloud = true;
         /* Said by another speaker of the person's side (a voice box, #215): its name, its id. */
         if (byOf(by)) entry.by = byOf(by);
         /* Said in a room (#215): which one, and its id there (what an answer in the room is linked to). */
