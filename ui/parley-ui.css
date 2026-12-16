@@ -53,6 +53,11 @@
 .parley-who .parley-name { font-weight: 400; color: var(--parley-dim); }
 .parley[data-view="simple"] .parley-said[data-same="true"] .parley-who .parley-name, .parley[data-view="simple"] .parley-said[data-same="true"] .parley-who-person { display: none; }
 .parley-who-person { font-size: .8em; color: var(--parley-dim); font-weight: 400; text-align: right; margin-bottom: .1em; }
+/* Read aloud (16-12): a small speaker in the line of who speaks; a square while it reads. */
+.parley .parley-speak { align-self: center; min-height: 0; width: 2.2em; height: 2.2em; margin: -.4em 0; padding: 0; border: 0; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; color: var(--parley-dim); background: transparent; cursor: pointer; }
+.parley .parley-speak:hover, .parley .parley-speak:focus-visible { color: var(--parley-text); background: var(--parley-line); }
+.parley .parley-speak[data-speaking="true"] { color: var(--parley-action); }
+.parley .parley-speak .parley-sign { width: 1.25em; height: 1.25em; }
 .parley-row[data-from="person"] { align-items: flex-end; }
 /* An open question: outlined, whether the steps that led to it are folded or not. */
 .parley-said[data-asking="true"] { box-shadow: inset 2px 0 0 var(--parley-wait); }   /* 02-11: a thin line at its left, the colour of waiting (03-11, the charter), not a frame */
@@ -135,7 +140,7 @@
 .parley[data-view="detailed"] .parley-said > .parley-time { display: block; text-align: right; margin-top: .15em; }
 .parley-said[data-asking="true"] { border-radius: 0; padding: .2em .2em .2em 1em; }
 .parley-divider { align-self: center; text-align: center; font-size: .8em; color: var(--parley-dim); }
-.parley-divider span { display: inline-block; padding: .15em .8em; border-radius: 999px; background: var(--parley-agent); }
+.parley-divider span { display: inline-block; padding: .15em .8em; border-radius: 999px; background: var(--parley-line); }
 .parley-divider[data-kind="gap"] span { background: transparent; }
 
 /* ---- the steps between two messages, and what it does now ---- */
@@ -215,7 +220,7 @@
 .parley-prefs { position: relative; flex: none; margin-left: auto; }
 .parley-prefs[hidden] { display: none; }
 .parley .parley-prefs-open { min-height: 2.1em; min-width: 2.4em; padding: 0 .5em; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; color: var(--parley-dim); background: transparent; }
-.parley .parley-prefs-open[aria-expanded="true"] { color: var(--parley-text); background: var(--parley-agent); }
+.parley .parley-prefs-open[aria-expanded="true"] { color: var(--parley-text); background: var(--parley-line); }
 .parley-prefs-menu { position: absolute; right: 0; top: calc(100% + .35em); z-index: 3; width: max-content; max-width: min(22em, calc(100vw - 2em)); padding: .45em; border: 1px solid var(--parley-line); border-radius: 12px; background: var(--parley-bg); box-shadow: 0 6px 24px rgba(0, 0, 0, .18); }
 .parley-prefs-menu[hidden] { display: none; }
 .parley-quick { display: flex; align-items: flex-start; gap: .4em; margin-bottom: calc(var(--parley-gap) * -.4); }
@@ -374,7 +379,7 @@
 .parley-card-about .parley-name { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .parley-card .parley-open { flex: none; margin-left: .3em; }
 /* ---- a question, a reply, a closed question ---- */
-.parley .parley-reply-to { min-height: 2.6em; margin-top: .5em; padding: 0 1.1em; border-radius: 999px; font-size: .95em; font-weight: 600; color: var(--parley-text); background: var(--parley-agent); }
+.parley .parley-reply-to { min-height: 2.6em; margin-top: .5em; padding: 0 1.1em; border-radius: 999px; font-size: .95em; font-weight: 600; color: var(--parley-text); background: var(--parley-line); }
 .parley-inreply { font-size: .8em; color: var(--parley-dim); border-left: 2px solid var(--parley-line); padding-left: .5em; margin-bottom: .25em; }
 .parley-inreply::before { content: "\21b3  "; }
 .parley-closed { font-size: .9em; color: var(--parley-tip); font-weight: 600; }
@@ -540,7 +545,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
   .parley-said[data-reveal="true"] > .parley-react-open { opacity: 1; pointer-events: auto; }
 }
 .parley-react-open .parley-sign { width: 1.15em; height: 1.15em; }
-.parley .parley-reaction { display: inline-flex; align-items: center; gap: .35em; margin-top: .4em; min-height: 2em; padding: 0 .75em; border-radius: 999px; font-size: .85em; font-weight: 600; color: var(--parley-text); background: var(--parley-agent); }
+.parley .parley-reaction { display: inline-flex; align-items: center; gap: .35em; margin-top: .4em; min-height: 2em; padding: 0 .75em; border-radius: 999px; font-size: .85em; font-weight: 600; color: var(--parley-text); background: var(--parley-line); }
 .parley .parley-reaction:disabled { opacity: 1; cursor: default; }
 .parley-reaction .parley-sign { width: 1.1em; height: 1.1em; }
 .parley-react { position: absolute; z-index: 6; width: max-content; max-width: min(26rem, calc(100% - 1rem)); padding: .5em; border: 1px solid var(--parley-line); border-radius: 14px; background: var(--parley-bg); box-shadow: 0 8px 28px rgba(0, 0, 0, .22); display: flex; flex-direction: column; gap: .4em; }
@@ -555,7 +560,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley-react:focus { outline: none; }
 .parley-react-grid { display: grid; grid-template-columns: repeat(4, minmax(4.6em, 1fr)); gap: .25em; }
 .parley .parley-react-choice { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .25em; min-height: 4em; padding: .4em .3em; border-color: transparent; border-radius: 10px; background: transparent; font-size: .82em; line-height: 1.15; text-align: center; }
-.parley .parley-react-choice:hover { background: var(--parley-agent); }
+.parley .parley-react-choice:hover { background: var(--parley-line); }
 .parley .parley-react-choice[aria-pressed="true"] { border-color: var(--parley-action); background: var(--parley-agent); font-weight: 600; }
 .parley-react-choice .parley-sign { width: 1.6em; height: 1.6em; }
 .parley-react-choice[data-reaction="stop"], .parley-reaction[data-reaction="stop"] { color: var(--parley-react-stop); }
@@ -580,7 +585,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley-media-body { flex: 1; min-height: 0; overflow: auto; padding: .8em .2em; }
 .parley-media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(46%, 10rem), 1fr)); gap: .6em; }
 .parley-media-item { margin: 0; display: flex; flex-direction: column; gap: .2em; min-width: 0; }
-.parley .parley-media-thumb { padding: 0; min-height: 0; border-radius: 8px; overflow: hidden; line-height: 0; cursor: zoom-in; background: var(--parley-agent); }
+.parley .parley-media-thumb { padding: 0; min-height: 0; border-radius: 8px; overflow: hidden; line-height: 0; cursor: zoom-in; background: var(--parley-line); }
 .parley-media-thumb img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
 .parley-media-item figcaption { font-size: .85em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .parley .parley-media-where { align-self: flex-start; min-height: 1.8em; padding: 0 .5em; border: 0; background: transparent; color: var(--parley-action); font-size: .8em; text-decoration: underline; text-underline-offset: 2px; }
@@ -752,7 +757,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 /* On the right, beside the settings, whether the state is said or not. */
 .parley .parley-panel-open { margin-left: auto; }
 .parley .parley-panel-open:not([hidden]) + .parley-prefs { margin-left: 0; }
-.parley .parley-panel-open[aria-expanded="true"] { color: var(--parley-text); background: var(--parley-agent); }
+.parley .parley-panel-open[aria-expanded="true"] { color: var(--parley-text); background: var(--parley-line); }
 .parley-panel-count { font-size: .8em; font-weight: 600; color: var(--parley-text); }
 .parley-panel-count[hidden] { display: none; }
 .parley-panel { display: flex; flex-direction: column; gap: .5em; min-height: 0; overflow: auto; box-sizing: border-box; padding: .6em .7em; border: 1px solid var(--parley-line); border-radius: 12px; background: var(--parley-bg); }
@@ -764,7 +769,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley .parley-panel-fold { min-height: 2em; min-width: 2em; padding: 0; border-color: transparent; background: transparent; color: var(--parley-dim); display: inline-flex; align-items: center; justify-content: center; }
 .parley-panel-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .15em; }
 .parley-panel-item { display: flex; align-items: flex-start; gap: .55em; padding: .3em .25em; border-radius: 8px; }
-.parley-panel-item:hover { background: var(--parley-agent); }
+.parley-panel-item:hover { background: var(--parley-line); }
 .parley .parley-panel-tick { flex: none; min-height: 0; width: 1.35em; height: 1.35em; margin-top: .1em; padding: 0; border: 1.5px solid var(--parley-dim); border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; background: var(--parley-bg); color: transparent; }
 .parley .parley-panel-tick[aria-checked="true"] { border-color: var(--parley-action); background: var(--parley-action); color: var(--parley-on-action); }
 .parley .parley-panel-tick[data-busy="true"] { opacity: .6; }
@@ -880,7 +885,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley-react[data-sheet="true"]::before { display: block; }
 .parley-react-grid, .parley-react[data-sheet="true"] .parley-react-grid { display: flex; flex-direction: column; gap: 0; padding-bottom: .25em; margin-bottom: .25em; border-bottom: 1px solid var(--parley-line); }
 .parley .parley-react-choice, .parley .parley-react-reply { flex-direction: row; justify-content: flex-start; gap: .7em; width: 100%; min-height: 2.2em; padding: 0 .7em; border: 0; border-radius: 8px; background: transparent; font-size: .92em; font-weight: 400; text-align: left; }
-.parley .parley-react-choice:hover, .parley .parley-react-reply:hover { background: var(--parley-agent); }
+.parley .parley-react-choice:hover, .parley .parley-react-reply:hover { background: var(--parley-line); }
 .parley .parley-react-choice[aria-pressed="true"] { background: var(--parley-agent); box-shadow: inset 0 0 0 1px var(--parley-action); font-weight: 400; }
 .parley-react-choice .parley-sign, .parley-react-reply .parley-sign { width: 1.1em; height: 1.1em; flex: none; }
 .parley-react-word { font-size: inherit; }
@@ -1183,7 +1188,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley-pins { position: relative; z-index: 4; flex: none; display: flex; align-items: center; gap: .4em; margin: 0 2px; padding: .25em .3em .25em .5em; border-bottom: 1px solid var(--parley-line); background: var(--parley-bg); font-size: .88em; }
 .parley-pins[hidden] { display: none; }
 .parley .parley-pins-newest { flex: 1; min-width: 0; min-height: 2.2em; display: inline-flex; align-items: center; gap: .5em; padding: 0 .5em; border: 0; border-radius: 8px; background: transparent; color: var(--parley-text); font: inherit; text-align: left; cursor: pointer; }
-.parley .parley-pins-newest:hover, .parley .parley-pins-more:hover { background: var(--parley-agent); }
+.parley .parley-pins-newest:hover, .parley .parley-pins-more:hover { background: var(--parley-line); }
 .parley-pins .parley-sign { width: 1.05em; height: 1.05em; flex: none; color: var(--parley-pinned); }
 .parley-pins-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .parley .parley-pins-more { flex: none; min-height: 2.2em; display: inline-flex; align-items: center; gap: .3em; padding: 0 .6em; border: 0; border-radius: 8px; background: transparent; color: var(--parley-dim); font: inherit; white-space: nowrap; cursor: pointer; }
@@ -1193,7 +1198,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley-pins-list[hidden] { display: none; }
 .parley-pins-item { display: flex; align-items: center; gap: .4em; border-left: 3px solid var(--parley-pinned); border-radius: 4px; margin: .15em 0; }
 .parley .parley-pins-go { flex: 1; min-width: 0; min-height: 2.4em; display: flex; align-items: baseline; gap: .6em; padding: .3em .6em; border: 0; border-radius: 8px; background: transparent; color: var(--parley-text); font: inherit; text-align: left; cursor: pointer; }
-.parley .parley-pins-go:hover { background: var(--parley-agent); }
+.parley .parley-pins-go:hover { background: var(--parley-line); }
 .parley-pins-item[data-loaded="false"] .parley-pins-go { cursor: default; color: var(--parley-dim); }
 .parley-pins-item-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .parley-pins-item-when { flex: none; font-size: .85em; color: var(--parley-dim); }
@@ -1206,7 +1211,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley-pinned-mark { display: inline-flex; align-items: center; color: var(--parley-pinned); }
 .parley-pinned-mark .parley-sign { width: .95em; height: .95em; }
 .parley button.parley-pinned-mark { min-height: 0; min-width: 0; padding: .15em; margin: -.15em; border: 0; border-radius: 999px; background: transparent; cursor: pointer; font: inherit; }
-.parley button.parley-pinned-mark:hover, .parley button.parley-pinned-mark:focus-visible { background: var(--parley-agent); }
+.parley button.parley-pinned-mark:hover, .parley button.parley-pinned-mark:focus-visible { background: var(--parley-line); }
 .parley-pinned-person { margin: 0 0 .1em; font-size: .8em; text-align: right; line-height: 1; }
 @media (prefers-reduced-motion: reduce) { .parley-said.parley-flash { transition: none; } }
 

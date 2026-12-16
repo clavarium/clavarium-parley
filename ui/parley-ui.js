@@ -212,6 +212,12 @@
  *   wake, onWake           a wake word starts dictation: a switch in the same menu, shown only with `onWake`
  *                          (and `voice`). The application keeps it and listens: the person's choice is told to
  *                          onWake(on); changed elsewhere (its own settings), given back with `handle.wake = on`.
+ *   readAloud, onReadAloud "Read answers aloud" (16-12): a switch in the same menu, shown with `onReadAloud` and a
+ *                          `voice.speak`. The application keeps it (told to onReadAloud(on), given back with
+ *                          `handle.readAloud = on`). On, a message dictated here is sent with `aloud: true`, and the
+ *                          agent's answers that come after it are read, one after the other, until the next message.
+ *   voice.speak(text)      if the application gives it: a speaker on each message of the agent reads it aloud,
+ *                          and stops it. -> { stop(), done } (`done`: a promise, settled when it ends or is stopped).
  *   wakeEnd                the end words of a dictation the wake word started (`handle.dictate`), named in a line
  *                          under the switch ("Say “send” to send"); none: no line. Changed with `handle.wakeEnd = [...]`.
  *   handle.dictate({ endWords, silenceMs })  starts a dictation as the microphone button does, which ENDS ON ITS
@@ -300,7 +306,7 @@ export const VIEWS = Object.freeze(['simple', 'detailed']);
 /* The words this screen uses: a dictionary needs these keys. */
 export const KEYS = Object.freeze(['send', 'placeholder', 'empty', 'view', 'simple', 'detailed', 'working', 'waiting', 'done', 'no-status', 'asks', 'open', 'outside',
     'not-read', 'read', 'remind', 'reminded', 'urgent', 'urgent-told', 'steps', 'no-steps', 'files', 'no-files', 'terminal', 'not-sent', 'send-again', 'step-one', 'steps-many', 'today', 'yesterday', 'quiet', 'stopped',
-    'mic', 'mic-stop', 'auto-send', 'auto-on', 'stop-on-send', 'stop-on-send-off', 'settings', 'voice-placeholder', 'voice-calibrating', 'voice-listening', 'voice-hearing', 'voice-transcribing', 'voice-wait', 'voice-off', 'voice-not-sent', 'replies', 'replies-more', 'replies-less',
+    'mic', 'mic-stop', 'auto-send', 'auto-on', 'stop-on-send', 'stop-on-send-off', 'settings', 'voice-placeholder', 'voice-calibrating', 'voice-listening', 'voice-hearing', 'voice-transcribing', 'voice-wait', 'voice-off', 'voice-not-sent', 'speak', 'speak-stop', 'read-aloud', 'read-aloud-sub', 'replies', 'replies-more', 'replies-less',
     'recommended', 'recommended-value', 'recommended-order', 'suggestion', 'suggest-take',
     'attach', 'remove-file', 'sending-files', 'attach-where', 'draw-open', 'draw-again', 'drawn-from', 'draw-marked', 'draw-colour', 'draw-undo', 'draw-clear', 'draw-cancel', 'draw-done', 'draw-note', 'draw-hint',
     'copy', 'copied', 'copy-md', 'copy-rich', 'see-details', 'see-more', 'see-less', 'note', 'tip', 'important', 'warning', 'caution', 'badge-ok', 'badge-todo', 'badge-blocked', 'badge-warn',
@@ -3416,7 +3422,7 @@ export function requestBlock(list, ctx = {}) {
 }
 
 export function mount(root, { load, send, words = {}, open, terminal, remind, view: first = 'simple', onView, every = 3000, locale,
-    voice: speaking, autoSend = false, onAutoSend, autoSendMs = AUTO_SEND_MS, onAutoSendMs, stopOnSend: stopOnSendGiven, onStopOnSend, wake: wakeGiven = false, onWake, wakeEnd: wakeEndGiven = [], replies: ready = [], enter = 'auto', touch, attach, act,
+    voice: speaking, autoSend = false, onAutoSend, autoSendMs = AUTO_SEND_MS, onAutoSendMs, stopOnSend: stopOnSendGiven, onStopOnSend, wake: wakeGiven = false, onWake, wakeEnd: wakeEndGiven = [], readAloud: readAloudGiven = false, onReadAloud, replies: ready = [], enter = 'auto', touch, attach, act,
     markdown: rich = false, picture, diagram, highlight, agentName, agentTool, react, reactions: offered = REACTIONS,
     secrets: liveSecrets = {}, forget,
     receivedAfter = RECEIVED_MS, noAnswerAfter = NO_ANSWER_MS, back = true, draft: draftKey = '', math: mathGiven, refs: zoneRefs,
@@ -3517,6 +3523,9 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     /* Under a heading of its own: it is about dictation. */
     const dictation = el('div', 'parley-dictation'); dictation.append(el('p', 'parley-menu-head', said(words, 'dictation')), autoButton, waitRow, stopButton);
     if (typeof onWake === 'function') dictation.append(wakeButton);
+    /* "Read answers aloud" (16-12): the application's own switch too, kept by it; shown where it can speak. */
+    const readButton = Switch({ label: said(words, 'read-aloud'), sub: said(words, 'read-aloud-sub'), cls: 'parley-read-aloud' });
+    if (typeof onReadAloud === 'function') dictation.append(readButton);
     const searchButton = el('button', 'parley-search-open'); searchButton.type = 'button'; searchButton.append(sign('search'), el('span', '', said(words, 'search')));
     /* Every picture and file of the thread, as a gallery. */
     const mediaButton = el('button', 'parley-media-open'); mediaButton.type = 'button'; mediaButton.append(icon('images', 'parley-sign'), el('span', '', said(words, 'media')));
@@ -4328,6 +4337,8 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
             if (item.name) { if (item.look) head.append(lookSign(item.look)); const nm = el('span', 'parley-name', item.name); if (item.byBox) nm.dataset.box = 'true'; head.append(nm); }
             /* Which tool it is: small, in the detailed view only. */
             if (item.name && item.tool && item.tool !== item.name) head.append(el('span', 'parley-tool', item.tool));
+            /* Read aloud (16-12): where the application can speak, on what the agent said or asked -- after its name, before its time (hidden until hover), so it stays in place. */
+            if (typeof voice?.speak === 'function' && ['say', 'ask'].includes(item.kind) && item.id && (item.text ?? '').trim()) head.append(speakerFor(item));
             if (item.time) head.append(time(item.trail ? `${item.time} - ${item.trail.label}` : item.time, item.when));
             bubble.append(head);
             /* React to it: a button that shows on hover (a right click too); on a touch screen, a short tap on the message shows it a few seconds, in its corner. */
@@ -4759,6 +4770,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         return r;
     };
     function paint(data) {
+        readComing(data);
         latest = data;
         paintQuick();
         paintSuggest();
@@ -5375,7 +5387,10 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         sendings.add(x);
         thread.append(row);
         sticky = true; awayCount = 0; paintJump(); bottom(); requestAnimationFrame(() => { if (sendings.has(x)) bottom(); });
-        const ok = await say(text, answers, undefined, via, about);   /* it read the thread again: the message is in it, most often */
+        /* Dictated with "read answers aloud" on: the agent is told, and what it answers next is read (a typed one ends that). */
+        const aloud = via === 'voice' && readOn && typeof voice?.speak === 'function';
+        aloudWatch = aloud ? new Set(agentIds()) : null;
+        const ok = await say(text, answers, undefined, via, { ...(about ?? {}), ...(aloud ? { aloud: true } : {}) });   /* it read the thread again: the message is in it, most often */
         if (!sendings.has(x)) return ok;
         /* Sent, and the thread read since does not show it (an application that keeps it elsewhere): it goes, as before.
            That look failed: the next one that does not fail takes it away, if the thread has not shown it by then. */
@@ -5460,6 +5475,51 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     let hearing = '';
     let auto = autoSend === true;
     let wakeOn = wakeGiven === true;
+    /* READ ALOUD (16-12): one reading at a time; what comes after a dictated message waits its turn. */
+    let readOn = readAloudGiven === true;
+    let reading = null;
+    const aloudQueue = [];
+    /* The agent's messages there when a dictated message was sent with `aloud`: any other that comes is read. */
+    let aloudWatch = null;
+    const speakerOf = (b) => b.closest?.('.parley-said')?.dataset?.id;
+    const paintSpeaker = (b, on) => {
+        b.dataset.speaking = String(on); b.setAttribute('aria-pressed', String(on));
+        b.title = said(words, on ? 'speak-stop' : 'speak'); b.setAttribute('aria-label', b.title);
+        b.replaceChildren(icon(on ? 'square' : 'volume-2', 'parley-sign'));
+    };
+    const paintSpeakers = () => { for (const b of root.querySelectorAll('.parley-speak')) paintSpeaker(b, Boolean(reading) && speakerOf(b) === reading.id); };
+    const readNow = (id, text) => {
+        if (reading) { const was = reading; reading = null; try { was.stop(); } catch { /* the application's business */ } }
+        let given = null;
+        try { given = voice?.speak?.(String(text ?? '')) ?? null; } catch { given = null; }
+        if (!given) { paintSpeakers(); return; }
+        const mine = { id, stop: () => given.stop?.() };
+        reading = mine; paintSpeakers();
+        Promise.resolve(given.done).catch(() => {}).then(() => {
+            if (reading !== mine) return;
+            reading = null; paintSpeakers();
+            const next = aloudQueue.shift();
+            if (next) readNow(next.id, next.text);
+        });
+    };
+    const stopReading = () => { aloudQueue.length = 0; const was = reading; reading = null; try { was?.stop(); } catch { /* as above */ } paintSpeakers(); };
+    const speakerFor = (item) => {
+        const b = el('button', 'parley-speak'); b.type = 'button';
+        paintSpeaker(b, reading?.id === item.id);
+        b.addEventListener('click', (event) => { event.stopPropagation(); if (reading?.id === item.id) stopReading(); else { aloudQueue.length = 0; readNow(item.id, item.text); } });
+        return b;
+    };
+    const agentIds = () => (latest?.messages ?? []).filter((m) => m?.from === 'agent' && m.id).map((m) => m.id);
+    /* Each new message of the agent after a dictated one: read, in turn. */
+    const readComing = (data) => {
+        if (!aloudWatch) return;
+        for (const m of data?.messages ?? []) {
+            if (m?.from !== 'agent' || !m.id || aloudWatch.has(m.id)) continue;
+            aloudWatch.add(m.id);
+            if (!['say', 'ask'].includes(m.kind) || !String(m.text ?? '').trim()) continue;
+            if (reading) aloudQueue.push({ id: m.id, text: m.text }); else readNow(m.id, m.text);
+        }
+    };
     let stopOnSend = typeof stopOnSendGiven === 'boolean' ? stopOnSendGiven : (() => { try { return localStorage.getItem('parley-stop-on-send') !== 'off'; } catch { return true; } })();
     let closeAfter = false;
     let autoTimer;
@@ -5516,7 +5576,8 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         mic.dataset.auto = String(auto);
         const label = said(words, on ? 'mic-stop' : 'mic');
         mic.title = auto ? `${label} - ${said(words, 'auto-on')}` : label; mic.setAttribute('aria-label', mic.title);
-        autoButton.set(auto); stopButton.set(stopOnSend); wakeButton.set(wakeOn);
+        autoButton.set(auto); stopButton.set(stopOnSend); wakeButton.set(wakeOn); readButton.set(readOn);
+        readButton.hidden = typeof voice?.speak !== 'function';
         field.dataset.voice = form.dataset.voice = on ? hearing || 'listening' : '';
         paintGo(); paintSuggest();
         box.placeholder = said(words, on ? 'voice-placeholder' : 'placeholder');
@@ -5611,6 +5672,12 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     stopButton.addEventListener('click', () => {
         stopOnSend = !stopOnSend;
         if (onStopOnSend) { try { onStopOnSend(stopOnSend); } catch { /* the application's business */ } } else { try { if (stopOnSend) localStorage.removeItem('parley-stop-on-send'); else localStorage.setItem('parley-stop-on-send', 'off'); } catch { /* a private window */ } }
+        paintVoice(); stayIn();
+    });
+    readButton.addEventListener('click', () => {
+        readOn = !readOn;
+        if (!readOn) { aloudWatch = null; aloudQueue.length = 0; }
+        try { onReadAloud?.(readOn); } catch { /* the application's business */ }
         paintVoice(); stayIn();
     });
     wakeButton.addEventListener('click', () => {
@@ -5743,6 +5810,9 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         get voice() { return voice; }, set voice(v) { if (!v?.listen) quiet(); voice = v?.listen ? v : null; paintVoice(); },
         /* The wake word's switch, changed elsewhere (the application's settings): drawn again, nobody told. */
         get wake() { return wakeOn; }, set wake(v) { wakeOn = Boolean(v); paintVoice(); },
+        get readAloud() { return readOn; }, set readAloud(v) { readOn = Boolean(v); if (!readOn) { aloudWatch = null; aloudQueue.length = 0; } paintVoice(); },
+        /* Stops what is read aloud now, and what waited its turn. */
+        stopReading,
         get wakeEnd() { return wakeEnd; }, set wakeEnd(list) { paintWakeEnd(list); },
         /* A dictation that ends on its own (see the head of this file); false when it could not start. */
         dictate: (ends = {}) => startDictation({ endWords: ends.endWords ?? [], silenceMs: ends.silenceMs, startMs: ends.startMs, maxMs: ends.maxMs, check: ends.check }),
@@ -5758,6 +5828,6 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         get side() { return side; }, set side(given) { setSide(given); },
         get folded() { return panel ? (beside() ? panelFolded : !panelSheet) : true; }, set folded(v) { panelFolded = Boolean(v); if (panelFolded && panelSheet) showSheet(false); placePanel(); },
         get layers() { return steps.open; },
-        destroy() { steps.destroy(); gone = true; for (const x of sendings) clearTimeout(x.wait); quiet(); letGo([]); for (const u of urls) try { URL.revokeObjectURL(u); } catch { /* gone */ } document.removeEventListener('pointerdown', away); document.removeEventListener('visibilitychange', lookSoon); document.removeEventListener('pointerdown', awayFromSheet); clearTimeout(hush); if (timer) clearInterval(timer); clearTimeout(hiding); watch?.disconnect(); settle?.disconnect(); watchQuick?.disconnect(); seeing?.disconnect(); root.replaceChildren(); root.classList.remove('parley'); delete root.dataset.view; delete root.dataset.panel; },
+        destroy() { steps.destroy(); gone = true; stopReading(); for (const x of sendings) clearTimeout(x.wait); quiet(); letGo([]); for (const u of urls) try { URL.revokeObjectURL(u); } catch { /* gone */ } document.removeEventListener('pointerdown', away); document.removeEventListener('visibilitychange', lookSoon); document.removeEventListener('pointerdown', awayFromSheet); clearTimeout(hush); if (timer) clearInterval(timer); clearTimeout(hiding); watch?.disconnect(); settle?.disconnect(); watchQuick?.disconnect(); seeing?.disconnect(); root.replaceChildren(); root.classList.remove('parley'); delete root.dataset.view; delete root.dataset.panel; },
     };
 }
