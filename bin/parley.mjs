@@ -37,6 +37,10 @@ export const GUIDE = `How to work with the person through Parley
                    an open question: no choices
                    several decisions at once: --group, one card
                    (5 questions at most, never more)
+   A question that waits for the person's decision always
+   goes in a card (ask), never in a message (tell); several
+   at once: one grouped card (--group).
+   Never end a tell with a question.
 
 4. Anything that needs their action or decision
    goes in the short version (--short), first line.
@@ -64,7 +68,7 @@ ${wrap(RICH)}`;
 /* The line that ends a read with something in it: not every empty poll. */
 export const REMINDER = 'Forgot how to work with them? parley guide';
 /* What the agent is told, once, when it stops while its chat still says it works. */
-export const STOP_CHECK = 'Before you stop: their screen still says you are working. Say where you are: a job still runs in the background (it will call you back when it ends), stay working and say what runs (parley doing "..."); nothing still runs and they have nothing to do, parley status done "where you stopped"; you need their answer or action, and only then, parley status waiting "what you need from them"; then stop.';
+export const STOP_CHECK = 'Before you stop: their screen still says you are working. Say where you are: a job still runs in the background (it will call you back when it ends), stay working and say what runs (parley doing "..."); nothing still runs and they have nothing to do, parley status done "where you stopped"; you need their answer or action, and only then, parley status waiting "what you need from them" (a decision goes in a card first: parley ask, several at once --group; never a question at the end of a tell); then stop.';
 
 /* A usage line, then what it does: on one line when it fits, else below it; what it does cut at 96 characters. */
 const PAD = 37;
