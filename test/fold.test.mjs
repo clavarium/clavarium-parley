@@ -1,121 +1,142 @@
-/* #87, 02-12: when a newer message of the agent arrives, the one it pushes up stays
- * whole while it is on screen; it folds only once it has been seen and has then left
- * the screen (the owner: it folded while he was still reading it). No network: the
- * fake page drives the draws via handle.refresh(); where things are on screen is
- * given by hand (the fake page has no layout). */
+/* Folding in the chat (16-12, the owner): 1. what is new is whole -- the agent's last 5 messages of its
+ * latest turn, question or not, and what came since the person last looked; 2. an old long message folds
+ * only when the person comes back to the chat (a new mount), never while they read; 3. what the person
+ * opened or folded stays so, by message, on this device (localStorage), even after a reload.
+ * No network: the fake page drives the draws via handle.refresh(); a Map stands for the storage. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakePage } from './fake-dom.mjs';
-import { mount } from '../ui/parley-ui.js';
+import { mount, FOLD_KEEP } from '../ui/parley-ui.js';
 import { texts } from '../host/parley-host.mjs';
 
 const settle = () => new Promise((r) => setTimeout(r, 5));
 const at = (m) => new Date(Date.UTC(2030, 0, 1, 9, m)).toISOString();
-const long = { from: 'agent', id: 'm', at: at(0), kind: 'say', short: 'First message, in short.', text: 'First message, long enough to matter.\n\nA second paragraph of it.' };
+const long = (id, m) => ({ from: 'agent', id, at: at(m), kind: 'say', short: `Message ${id}, in short.`, text: `Message ${id}, long enough to matter.\n\nA second paragraph of it.` });
+const person = (id, m) => ({ from: 'person', id, at: at(m), kind: 'say', text: `Person ${id}.` });
 
-/* Where each thing is: the thread a 500 px frame; a message wherever `place` says (none: not laid out). */
-function layout(root, place) {
-    const thread = root.querySelector('.parley-thread');
-    const proto = Object.getPrototypeOf(thread);
-    const was = proto.getBoundingClientRect;
-    proto.getBoundingClientRect = function () {
-        if (this === thread) return { top: 0, bottom: 500, height: 500, left: 0, right: 800, width: 800 };
-        const p = this.classList?.contains('parley-said') ? place[this.dataset.id] : null;
-        return p ? { top: p[0], bottom: p[1], height: p[1] - p[0], left: 0, right: 800, width: 800 } : { top: 0, bottom: 0, height: 0, left: 0, right: 0, width: 0 };
-    };
-    return { thread, undo: () => { proto.getBoundingClientRect = was; } };
-}
-const bubble = (root) => root.querySelector('.parley-said[data-id="m"]');
-const whole = (root) => bubble(root)?.querySelector('.parley-md') != null;
-/* The reader's own hand on the thread (a wheel), then the scroll it makes. */
-const scrolled = async (thread, hand = true) => { if (hand) thread.dispatchEvent({ type: 'wheel', target: thread, preventDefault() {}, stopPropagation() {} }); thread.dispatchEvent({ type: 'scroll', target: thread, preventDefault() {}, stopPropagation() {} }); await settle(); await settle(); };
-
-async function opened(t) {
-    const leave = fakePage();
-    const root = document.createElement('div'); document.body.append(root);
-    const messages = [{ ...long }];
-    const handle = mount(root, { load: async () => ({ messages: [...messages] }), send: async () => {}, words: texts('en'), every: 0, touch: false, markdown: true });
-    t.after(() => { try { handle.destroy(); } catch { /* page already gone */ } leave(); });
-    await settle(); await settle();
-    return { root, handle, messages };
+/* The device's storage: one Map, kept across mounts as a browser keeps it across reloads. */
+function storage(t, kept = new Map()) {
+    const was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: {
+        getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => { kept.set(k, String(v)); }, removeItem: (k) => { kept.delete(k); },
+    } });
+    t.after(() => { if (was) Object.defineProperty(globalThis, 'localStorage', was); else delete globalThis.localStorage; });
+    return kept;
 }
 
-test('a message the newest pushes up stays whole while on screen, and folds once it has left it', async (t) => {
-    const { root, handle, messages } = await opened(t);
-    const place = { m: [100, 400] };
-    const { thread, undo } = layout(root, place); t.after(undo);
-    assert.ok(whole(root), 'the newest: whole');
-    messages.push({ from: 'agent', id: 'n', at: at(1), kind: 'say', text: 'A newer message.' });
-    await handle.refresh(); await settle();
-    assert.equal(root.querySelector('.parley-fold'), null, 'no countdown bar any more');
-    assert.ok(whole(root), 'pushed up but still on screen: whole');
-    /* Read on: still on screen, for as long as it takes. */
-    await new Promise((r) => setTimeout(r, 60));
-    await scrolled(thread);
-    assert.ok(whole(root), 'still on screen: still whole, however long');
-    /* Scrolled past it: off the screen, above -- now it folds. */
-    place.m = [-400, -100];
-    await scrolled(thread);
-    assert.ok(!whole(root), 'off the screen once seen: folded');
-    assert.ok(bubble(root)?.querySelector('.parley-short'), 'its short version shown');
-});
-
-test('a message pushed off the screen before it was ever on it stays whole', async (t) => {
-    const { root, handle, messages } = await opened(t);
-    const place = { m: [-900, -600] };
-    const { thread, undo } = layout(root, place); t.after(undo);
-    messages.push({ from: 'agent', id: 'n', at: at(1), kind: 'say', text: 'A newer message.' });
-    await handle.refresh(); await settle();
-    await scrolled(thread);
-    assert.ok(whole(root), 'never seen: not folded');
-    /* Scrolled up to it, then past it again: folded. */
-    place.m = [50, 350]; await scrolled(thread);
-    assert.ok(whole(root), 'on screen: whole');
-    place.m = [-400, -100]; await scrolled(thread);
-    assert.ok(!whole(root), 'seen, then left: folded');
-});
-
-test('pushed off the screen by the thread itself (following the newest), not by the reader: it stays whole', async (t) => {
-    const { root, handle, messages } = await opened(t);
-    const place = { m: [100, 400] };
-    const { thread, undo } = layout(root, place); t.after(undo);
-    messages.push({ from: 'agent', id: 'n', at: at(1), kind: 'say', text: 'A newer message.' });
-    await handle.refresh(); await settle();
-    place.m = [-400, -100];
-    await scrolled(thread, false);
-    assert.ok(whole(root), 'the thread moved by itself: whole, to be read when the reader goes back up');
-    await scrolled(thread);
-    assert.ok(!whole(root), 'then the reader scrolls: folded');
-});
-
-test('without any layout (nothing measured) nothing folds unseen', async (t) => {
-    const { root, handle, messages } = await opened(t);
-    messages.push({ from: 'agent', id: 'n', at: at(1), kind: 'say', text: 'A newer message.' });
-    await handle.refresh(); await settle(); await settle();
-    assert.ok(whole(root), 'not measured: whole');
-});
-
-test('a message that would look the same folded never waits (no short version, not long)', async (t) => {
+/* The chat opened on these messages (a mount: the person comes to it); `close()` leaves it, as switching away does. */
+async function opened(t, messages, { draft = 'c1' } = {}) {
     const leave = fakePage();
     const root = document.createElement('div'); document.body.append(root);
-    const messages = [{ from: 'agent', id: 'm', at: at(0), kind: 'say', text: 'A few words.\n\nAnd a second line.' }];
-    const handle = mount(root, { load: async () => ({ messages: [...messages] }), send: async () => {}, words: texts('en'), every: 0, touch: false, markdown: true });
-    t.after(() => { try { handle.destroy(); } catch { /* page already gone */ } leave(); });
+    const handle = mount(root, { load: async () => ({ messages: [...messages] }), send: async () => {}, words: texts('en'), every: 0, touch: false, markdown: true, draft });
+    let gone = false;
+    const close = () => { if (gone) return; gone = true; try { handle.destroy(); } catch { /* page already gone */ } leave(); };
+    t.after(close);
     await settle(); await settle();
-    messages.push({ from: 'agent', id: 'n', at: at(1), kind: 'say', text: 'A newer message.' });
-    await handle.refresh(); await settle();
-    assert.equal(root.querySelector('.parley-fold'), null, 'no "folds soon" bar');
+    return { root, handle, close };
+}
+const bubble = (root, id) => root.querySelector(`.parley-said[data-id="${id}"]`);
+const whole = (root, id) => bubble(root, id)?.querySelector('.parley-md') != null;
+const unfold = (root, id) => bubble(root, id).querySelector('.parley-unfold');
+
+test('the latest turn, with no question, keeps its last 5 messages whole; the one before folds', async (t) => {
+    storage(t);
+    const messages = [person('p', 0), ...[1, 2, 3, 4, 5, 6, 7].map((n) => long(`a${n}`, n))];
+    const { root } = await opened(t, messages);
+    for (const id of ['a3', 'a4', 'a5', 'a6', 'a7']) assert.ok(whole(root, id), `${id}: of the last 5, whole`);
+    for (const id of ['a1', 'a2']) assert.ok(!whole(root, id), `${id}: older in the turn, folded`);
+    assert.ok(bubble(root, 'a1').querySelector('.parley-short'), 'its short version shown');
 });
 
-test('a message followed by a question, both of its latest turn, comes whole: never folded under its question (08-12)', async (t) => {
-    const { root, handle, messages } = await opened(t);
-    layout(root, {});
-    messages.push({ from: 'agent', id: 'q', at: at(1), kind: 'ask', text: 'Which one?', choices: ['A', 'B'] });
-    handle.refresh(); await settle(); await settle();
-    assert.ok(whole(root), 'the message before its question, whole');
-    /* once the person answered, a later turn may fold it again (the rule of the newest stays) */
-    messages.push({ from: 'person', id: 'p', at: at(2), kind: 'say', text: 'A' });
-    messages.push({ from: 'agent', id: 'n', at: at(3), kind: 'say', text: 'Done.' });
-    handle.refresh(); await settle(); await settle();
-    assert.ok(root.querySelector('.parley-said[data-id="n"]'), 'the new turn drawn');
+test('a burst of 3 messages arrives all whole, and what was whole stays whole while reading', async (t) => {
+    storage(t);
+    const messages = [person('p', 0), long('a0', 1)];
+    const { root, handle } = await opened(t, messages);
+    assert.ok(whole(root, 'a0'), 'the newest: whole');
+    messages.push(person('p2', 2), long('b1', 3), long('b2', 4), long('b3', 5));
+    await handle.refresh(); await settle();
+    for (const id of ['b1', 'b2', 'b3']) assert.ok(whole(root, id), `${id}: of the burst, whole`);
+    assert.ok(whole(root, 'a0'), 'pushed out of the turn while read: still whole');
+    assert.equal(root.querySelector('.parley-fold-fill'), null, 'no countdown');
+});
+
+test('an old long message folds when the person comes back, not while they read', async (t) => {
+    const kept = storage(t);
+    const messages = [person('p', 0), long('a0', 1)];
+    const first = await opened(t, messages);
+    messages.push(person('p2', 2), ...[1, 2, 3, 4, 5, 6].map((n) => ({ from: 'agent', id: `n${n}`, at: at(2 + n), kind: 'say', text: `Short ${n}.` })));
+    await first.handle.refresh(); await settle();
+    assert.ok(whole(first.root, 'a0'), 'during reading: whole');
+    first.close();
+    storage(t, kept);
+    const again = await opened(t, messages);
+    assert.ok(!whole(again.root, 'a0'), 'back in the chat: folded');
+});
+
+test('what came since the person last looked is whole on return, even beyond the last 5', async (t) => {
+    const kept = storage(t);
+    const messages = [person('p', 0), long('a0', 1)];
+    const first = await opened(t, messages);
+    first.close();
+    messages.push(person('p2', 2), long('u1', 3), ...[1, 2, 3, 4, 5].map((n) => ({ from: 'agent', id: `n${n}`, at: at(3 + n), kind: 'say', text: `Short ${n}.` })));
+    storage(t, kept);
+    const again = await opened(t, messages);
+    assert.ok(whole(again.root, 'u1'), 'not read yet, out of the last 5: whole');
+    assert.ok(!whole(again.root, 'a0'), 'read before: folded');
+});
+
+test('a message the person opened stays open after a redraw and after a reload', async (t) => {
+    const kept = storage(t);
+    const messages = [person('p', 0), ...[1, 2, 3, 4, 5, 6, 7].map((n) => long(`a${n}`, n))];
+    const first = await opened(t, messages);
+    assert.ok(!whole(first.root, 'a1'), 'folded at first');
+    unfold(first.root, 'a1').click(); await settle();
+    assert.ok(whole(first.root, 'a1'), 'opened');
+    messages.push(long('a8', 8));
+    await first.handle.refresh(); await settle();
+    assert.ok(whole(first.root, 'a1'), 'redrawn: still open');
+    first.close();
+    storage(t, kept);
+    const again = await opened(t, messages);
+    assert.ok(whole(again.root, 'a1'), 'reloaded: still open');
+    assert.equal(unfold(again.root, 'a1').getAttribute('aria-expanded'), 'true');
+});
+
+test('a message the person folded stays folded, even in the latest turn, after a reload', async (t) => {
+    const kept = storage(t);
+    const messages = [person('p', 0), ...[1, 2, 3].map((n) => long(`a${n}`, n))];
+    const first = await opened(t, messages);
+    assert.ok(whole(first.root, 'a2'), 'in the latest turn: whole');
+    unfold(first.root, 'a2').click(); await settle();
+    assert.ok(!whole(first.root, 'a2'), 'folded by the person');
+    await first.handle.refresh(); await settle();
+    assert.ok(!whole(first.root, 'a2'), 'redrawn: still folded');
+    first.close();
+    storage(t, kept);
+    const again = await opened(t, messages);
+    assert.ok(!whole(again.root, 'a2'), 'reloaded: still folded');
+    assert.ok(whole(again.root, 'a3'), 'the newest: whole, no button');
+    assert.equal(unfold(again.root, 'a3'), null);
+});
+
+test('the choices kept are bounded, the newest kept; an unreadable storage is no harm', async (t) => {
+    const kept = storage(t);
+    kept.set('parley-fold:c1', JSON.stringify({ o: Array.from({ length: FOLD_KEEP + 100 }, (_, i) => [`old${i}`, 1]) }));
+    const messages = [person('p', 0), ...[1, 2, 3, 4, 5, 6, 7].map((n) => long(`a${n}`, n))];
+    const { root } = await opened(t, messages);
+    unfold(root, 'a1').click(); await settle();
+    const list = JSON.parse(kept.get('parley-fold:c1')).o;
+    assert.equal(list.length, FOLD_KEEP);
+    assert.deepEqual(list.at(-1), ['a1', 1]);
+    kept.set('parley-fold:c2', '{not json');
+    const other = await opened(t, messages, { draft: 'c2' });
+    assert.ok(!whole(other.root, 'a1'), 'drawn by the rules');
+});
+
+test('a question is never folded, and a turn ending on a question is whole (08-12)', async (t) => {
+    storage(t);
+    const messages = [person('p', 0), ...[1, 2, 3, 4, 5, 6].map((n) => long(`a${n}`, n)), { from: 'agent', id: 'q', at: at(9), kind: 'ask', text: 'Which one?', choices: ['A', 'B'] }];
+    const { root } = await opened(t, messages);
+    for (const id of ['a1', 'a2', 'a6']) assert.ok(whole(root, id), `${id}: leads to the question, whole`);
+    assert.equal(unfold(root, 'q'), null, 'the question: no fold button');
 });

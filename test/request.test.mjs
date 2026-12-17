@@ -65,12 +65,12 @@ test('the card in the thread: folded, unfolded by its head, everything in a shee
     const card = root.querySelector('.parley-request');
     assert.ok(card, 'a card, not a grey line');
     assert.equal(root.querySelector('.parley-system'), null);
-    assert.equal(card.querySelector('.parley-request-title').textContent, 'Send “Quote a” to sales@example.com');
+    assert.equal(card.querySelector('.parley-request-title').textContent, 'Send “Quote a” to sales@example.com?', 'said as a question (16-12)');
     assert.equal(card.querySelector('.parley-request-sub').textContent, 'Work mailbox · 8 lines · 1 attachment');
     const head = card.querySelector('.parley-request-head');
     assert.equal(head.getAttribute('aria-expanded'), 'false');
     assert.equal(card.querySelector('.parley-request-body'), null, 'folded: no body');
-    assert.equal(card.querySelector('.parley-request-yes').textContent, 'Send', 'the button says the act');
+    assert.equal(card.querySelector('.parley-request-yes').textContent, 'Yes, send', 'the button says the act, as a yes');
     head.click();
     assert.equal(card.querySelector('.parley-request-head').getAttribute('aria-expanded'), 'true');
     const body = card.querySelector('.parley-request-body');
@@ -139,18 +139,18 @@ test('several at once: one block, a line each; Accept covers only the reversible
         const ctx = { act: (id) => acted.push(id), words: en, key: 'blk' };
         const list = [mail('p'), { ...mail('q'), kind: 'contacts', title: 'Add Ann Example' }, mail('r', { irreversible: true, kind: 'files', title: 'Delete drafts/old' })];
         const block = requestBlock(list, ctx); document.body.append(block);
-        assert.equal(block.querySelector('.parley-requests-head').textContent, '3 requests');
+        assert.equal(block.querySelector('.parley-requests-head').textContent, '3 permissions asked');
         assert.equal(block.querySelectorAll('.parley-requests-line').length, 3);
         assert.equal(block.querySelectorAll('.parley-requests-tag').length, 1, 'the irreversible one says so');
         const yes = block.querySelector('.parley-request-yes');
-        assert.equal(yes.textContent, 'Accept the 2 others');
+        assert.equal(yes.textContent, 'Allow the other 2');
         yes.click();
         assert.deepEqual(acted, ['allow:p', 'allow:q'], 'the irreversible one is decided alone');
         /* "See" unfolds one in the block. */
         block.querySelectorAll('.parley-requests-see')[0].click();
         assert.equal(block.querySelector('.parley-request').dataset.open, 'true');
         const other = requestBlock([mail('s'), mail('u')], { ...ctx, key: 'blk2' }); document.body.append(other);
-        assert.equal(other.querySelector('.parley-request-yes').textContent, 'Accept all', 'none irreversible: all of them');
+        assert.equal(other.querySelector('.parley-request-yes').textContent, 'Allow all', 'none irreversible: all of them');
         other.querySelector('.parley-request-no').click();
         assert.deepEqual(acted.slice(2), ['deny:s', 'deny:u']);
     } finally { leave(); }
@@ -162,7 +162,7 @@ test('decided: one line, its mark and its time; no buttons. The same card stands
         const yes = requestCard(mail('d', { state: { decision: 'yes', at: at(1) } }), { words: en, act: () => {} });
         assert.equal(yes.dataset.state, 'yes');
         assert.equal(yes.querySelector('.parley-request-mark').textContent, '✓');
-        assert.equal(yes.querySelector('.parley-request-done-text').textContent, 'Accepted · Send “Quote d” to sales@example.com');
+        assert.equal(yes.querySelector('.parley-request-done-text').textContent, 'Allowed · Send “Quote d” to sales@example.com');
         assert.ok(yes.querySelector('.parley-request-time'));
         assert.equal(yes.querySelector('button'), null);
         const no = requestCard(mail('e', { state: { decision: 'no' } }), { words: en });
@@ -199,15 +199,15 @@ test('a card from keys: said in English, and in French with French days and numb
         assert.equal(r.sub, 'Work calendar · was Fri 8 Nov · 10:00–11:00 · 3 guests told');
         assert.deepEqual(r.risk, ['Goes outside your domain']);
         assert.deepEqual(r.facts, [{ label: 'To', chips: [{ text: 'sales@example.com', ext: true }] }, { label: 'Joined', text: 'plan.pdf (1.5 MB), notes.txt' }]);
-        assert.deepEqual([r.yes.label, r.no.label, r.others[0].label], ['Move', 'Refuse', 'Always allow drafts/']);
+        assert.deepEqual([r.yes.label, r.no.label, r.others[0].label], ['Move', 'No', 'Always allow drafts/']);
         assert.deepEqual(requestOf(r), r, 'once said, it is plain text: taken back the same');
         const fr = texts('fr');
         const card = requestCard(keyed('k2'), { words: fr, act: () => {}, open: true });
-        assert.equal(card.querySelector('.parley-request-title').textContent, 'Déplacer « Project » au mar. 12 nov. · 15:00–16:00');
+        assert.equal(card.querySelector('.parley-request-title').textContent, 'Déplacer « Project » au mar. 12 nov. · 15:00–16:00 ?');
         assert.equal(card.querySelector('.parley-request-sub').textContent, 'Work calendar · avant : ven. 8 nov. · 10:00–11:00 · 3 invités prévenus');
         assert.equal(card.querySelector('.parley-request-risk').textContent, 'Part hors de votre domaine');
-        assert.equal(card.querySelector('.parley-request-yes').textContent, 'Déplacer');
-        assert.equal(card.querySelector('.parley-request-no').textContent, 'Refuser');
+        assert.equal(card.querySelector('.parley-request-yes').textContent, 'Oui, déplacer');
+        assert.equal(card.querySelector('.parley-request-no').textContent, 'Non');
         assert.equal(card.querySelector('.parley-request-all').textContent, 'Tout voir');
         const dts = [...card.querySelector('.parley-request-facts').children].filter((d) => d.tagName === 'DT').map((d) => d.textContent);
         assert.deepEqual(dts, ['À', 'Pièces jointes']);
@@ -223,9 +223,9 @@ test('a plain-text card, as older lines hold it, is drawn as it is in any langua
     try {
         const fr = texts('fr');
         const card = requestCard(mail('p'), { words: fr, act: () => {} });
-        assert.equal(card.querySelector('.parley-request-title').textContent, 'Send “Quote p” to sales@example.com');
+        assert.equal(card.querySelector('.parley-request-title').textContent, 'Send “Quote p” to sales@example.com ?');
         assert.equal(card.querySelector('.parley-request-sub').textContent, 'Work mailbox · 8 lines · 1 attachment');
-        assert.equal(card.querySelector('.parley-request-yes').textContent, 'Send');
+        assert.equal(card.querySelector('.parley-request-yes').textContent, 'Oui, envoyer', 'an older card’s English verb, in the screen’s words');
         assert.equal(card.querySelector('.parley-request-all').textContent, 'Tout voir', 'the screen’s own words in its language');
         assert.deepEqual(requestOf(mail('p'), { words: fr }), requestOf(mail('p')), 'plain text: words change nothing');
     } finally { leave(); }
@@ -310,7 +310,7 @@ test('an autonomy: its lines ticked at first, some unticked, a shorter time; Acc
         const card = requestCard(lease('L1'), { words: texts('fr'), act: (id, choice) => acted.push([id, choice]) });
         document.body.append(card);
         assert.equal(card.dataset.kind, 'lease');
-        assert.equal(card.querySelector('.parley-request-title').textContent, '45 min d\'autonomie');
+        assert.equal(card.querySelector('.parley-request-title').textContent, '45 min d\'autonomie ?');
         assert.equal(card.querySelector('.parley-request-sub').textContent, 'environ 120 actions, 180 au plus');
         const ticks = () => [...card.querySelectorAll('.parley-request-lease-line')].map((l) => l.querySelector('input'));
         assert.deepEqual(ticks().map((x) => x.checked), [true, true]);
@@ -334,7 +334,7 @@ test('an autonomy is never in Accept all', () => {
     const leave = fakePage();
     try {
         const block = requestBlock([lease('L2', { irreversible: false }), mail('n')], { words: en, act: () => {} });
-        assert.equal(block.querySelector('.parley-request-yes').textContent, 'Accept the 1 others', 'even said reversible, it is decided alone');
+        assert.equal(block.querySelector('.parley-request-yes').textContent, 'Allow the other one', 'even said reversible, it is decided alone');
     } finally { leave(); }
 });
 
@@ -355,4 +355,102 @@ test('an autonomy running: a bar above the thread, its time left and count; Stop
     data = { messages: [], lease: null };
     await handle.refresh(); await settle();
     assert.equal(root.querySelector('.parley-lease').hidden, true);
+});
+
+/* CLEAR FOR ALL (16-12, the owner): who asks, as a question, « Yes, send » / « No », what No does. */
+test('a request card says who asks, in a band of its own; the agent writing the same words gets no band', async (t) => {
+    const leave = fakePage();
+    const root = document.createElement('div'); document.body.append(root);
+    const fr = texts('fr');
+    const messages = [
+        { from: 'agent', id: 'a1', at: at(0), kind: 'say', text: "L'IA demande votre autorisation : envoyer le devis ?" },
+        line('l1', 1, { ...mail('a'), conv: 'Devis' }),
+    ];
+    const handle = mount(root, { load: async () => ({ messages }), send: async () => {}, words: fr, every: 0, touch: false, markdown: true, act: () => {} });
+    t.after(() => { try { handle.destroy(); } catch { /* gone */ } leave(); });
+    await settle(); await settle();
+    const bands = root.querySelectorAll('.parley-request-band');
+    assert.equal(bands.length, 1, 'one band: on the card only');
+    assert.equal(bands[0].textContent, "L'IA demande votre autorisation", 'in its own chat: not named, even when the card names it');
+    assert.ok(bands[0].closest('.parley-request'), 'the band is on the card');
+    assert.equal(root.querySelector('.parley-said[data-id="a1"]').querySelector('.parley-request-band'), null, 'the agent’s words: no band');
+    const card = root.querySelector('.parley-request');
+    assert.equal(card.getAttribute('role'), 'group');
+    assert.equal(card.getAttribute('aria-label'), 'Autorisation demandée : Send “Quote a” to sales@example.com');
+    assert.equal(card.querySelector('.parley-request-no-note').textContent, "Non : rien n'est fait.");
+});
+
+test('buttons and words of a card in French and in English; named outside its chat, generic when the name is missing', () => {
+    const leave = fakePage();
+    try {
+        const keyed = (id) => ({ kind: 'mail', title: { k: 'req-mail-send', v: { subject: '« Devis »' } }, yes: { id: `allow:${id}`, label: { k: 'req-yes-send' } }, no: { id: `deny:${id}`, label: { k: 'req-no' } } });
+        const fr = requestCard(keyed('f'), { words: texts('fr'), act: () => {} });
+        assert.equal(fr.querySelector('.parley-request-band').textContent, "L'IA demande votre autorisation");
+        assert.equal(fr.querySelector('.parley-request-title').textContent, 'Envoyer « Devis » ?');
+        assert.equal(fr.querySelector('.parley-request-yes').textContent, 'Oui, envoyer');
+        assert.equal(fr.querySelector('.parley-request-no').textContent, 'Non');
+        assert.equal(fr.querySelector('.parley-request-no-note').textContent, "Non : rien n'est fait.");
+        const en2 = requestCard(keyed('e'), { words: en, act: () => {} });
+        assert.equal(en2.querySelector('.parley-request-band').textContent, 'The AI asks for your permission');
+        assert.equal(en2.querySelector('.parley-request-title').textContent, 'Send « Devis »?');
+        assert.equal(en2.querySelector('.parley-request-yes').textContent, 'Yes, send');
+        assert.equal(en2.querySelector('.parley-request-no').textContent, 'No');
+        assert.equal(en2.querySelector('.parley-request-no-note').textContent, 'No: nothing is done.');
+        /* Outside its chat (the list of requests, a room): its conversation named, from the card or from the page. */
+        const named = requestCard({ ...keyed('n'), conv: 'Devis Paul' }, { words: texts('fr'), act: () => {} });
+        assert.equal(named.querySelector('.parley-request-band').textContent, "L'IA de « Devis Paul » demande votre autorisation");
+        const byPage = requestCard(keyed('p'), { words: en, act: () => {}, conv: 'Quotes' });
+        assert.equal(byPage.querySelector('.parley-request-band').textContent, 'The AI of “Quotes” asks for your permission');
+        /* Already a question: no second « ? »; decided: no band, no note. */
+        const asked = requestCard({ ...mail('q'), title: 'Send it?' }, { words: en, act: () => {} });
+        assert.equal(asked.querySelector('.parley-request-title').textContent, 'Send it?');
+        const done = requestCard(mail('d', { state: { decision: 'yes' } }), { words: en, act: () => {} });
+        assert.equal(done.querySelector('.parley-request-band'), null);
+        assert.equal(done.querySelector('.parley-request-no-note'), null);
+        /* No buttons (nobody to tell): no note about No either. */
+        assert.equal(requestCard(mail('r'), { words: en }).querySelector('.parley-request-no-note'), null);
+    } finally { leave(); }
+});
+
+test('an older card’s plain label: a known English verb in the screen’s words, any other word left out (no « Oui, send »)', () => {
+    const leave = fakePage();
+    try {
+        const fr = texts('fr');
+        const yes = (label, words) => requestCard({ ...mail(label), yes: { id: `allow:${label}`, label } }, { words, act: () => {} }).querySelector('.parley-request-yes').textContent;
+        assert.equal(yes('Send', fr), 'Oui, envoyer');
+        assert.equal(yes('Move', fr), 'Oui, déplacer');
+        assert.equal(yes('delete', fr), 'Oui, supprimer');
+        assert.equal(yes('Run', fr), 'Oui, lancer');
+        assert.equal(yes('Frobnicate', fr), 'Oui', 'unknown: Yes alone');
+        assert.equal(yes('Frobnicate', en), 'Yes');
+        assert.equal(yes('Send', en), 'Yes, send');
+        assert.equal(yes('Envoyer', fr), 'Oui, envoyer', 'already in the screen’s words');
+        assert.equal(yes('Oui, envoyer', fr), 'Oui, envoyer', 'a yes already: kept');
+        assert.equal(yes('Forward', fr), 'Oui, transférer');
+    } finally { leave(); }
+});
+
+test('a block of requests in the approved words, its plurals right, in French and in English', () => {
+    const leave = fakePage();
+    try {
+        const fr = texts('fr');
+        const two = [mail('b1'), mail('b2', { irreversible: true, kind: 'files', title: 'Delete drafts/old' })];
+        const three = [mail('c1'), mail('c2'), mail('c3', { irreversible: true, kind: 'files', title: 'Delete drafts/old' })];
+        const all = [mail('d1'), mail('d2')];
+        const block = (list, words, key) => { const b = requestBlock(list, { act: () => {}, words, key }); document.body.append(b); return b; };
+        const yesOf = (b) => b.querySelector('.parley-request-yes').textContent;
+        const noOf = (b) => b.querySelector('.parley-request-no').textContent;
+        assert.equal(yesOf(block(two, fr, 'f1')), "Autoriser l'autre");
+        assert.equal(yesOf(block(three, fr, 'f2')), 'Autoriser les 2 autres');
+        const frAll = block(all, fr, 'f3');
+        assert.equal(yesOf(frAll), 'Tout autoriser');
+        assert.equal(noOf(frAll), 'Tout refuser');
+        assert.equal(frAll.querySelector('.parley-requests-head').textContent, '2 autorisations demandées');
+        assert.equal(yesOf(block(two, en, 'e1')), 'Allow the other one');
+        assert.equal(yesOf(block(three, en, 'e2')), 'Allow the other 2');
+        const enAll = block(all, en, 'e3');
+        assert.equal(yesOf(enAll), 'Allow all');
+        assert.equal(noOf(enAll), 'Refuse all');
+        assert.ok(!/Accept/.test(frAll.textContent + enAll.textContent), 'no « Accept » left');
+    } finally { leave(); }
 });

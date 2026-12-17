@@ -123,6 +123,6 @@ test('the host keeps aloud on a dictated message only, and the agent is told to 
         assert.deepEqual(lines.map((m) => [m.text, m.via ?? null, m.aloud ?? null]), [['lu à voix haute', 'voice', true], ['tapé', null, null], ['dicté seulement', 'voice', null]]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
     assert.match(ALOUD, /read aloud: short sentences/);
-    assert.match(readFileSync(new URL('../server/parley-mcp.mjs', import.meta.url), 'utf8'), /m\.aloud === true \? `\$\{DICTATED\}; \$\{ALOUD\}` : DICTATED/);
+    assert.match(readFileSync(new URL('../server/parley-mcp.mjs', import.meta.url), 'utf8'), /m\.aloud === true \? `\$\{DICTATED\}; \$\{ALOUD\}/);
     assert.ok(DICTATED);
 });

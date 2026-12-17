@@ -219,7 +219,16 @@
  *                          `handle.readAloud = on`). On, a message dictated here is sent with `aloud: true`, and the
  *                          agent's answers that come after it are read, one after the other, until the next message.
  *   voice.speak(text)      if the application gives it: a speaker on each message of the agent reads it aloud,
- *                          and stops it. -> { stop(), done } (`done`: a promise, settled when it ends or is stopped).
+ *                          and stops it. -> { stop(), done, heard? } (`done`: a promise, settled when it ends or is
+ *                          stopped; `heard()`, if it can: the words of the part playing now, or last played).
+ *   VOICE CONVERSATION (17-12), with `voice.listen` and `voice.speak`: a long press on the microphone, or the switch
+ *                          "Voice conversation" in the dictation menu. Then: it listens (a turn ends after 2 s of quiet
+ *                          or on "your turn"), sends with `via: 'voice', aloud: true, converse: true`, reads the answer,
+ *                          and listens again. One line says it: "In conversation · End". It ends on End, the switch, a
+ *                          long press, 8 s of quiet after an answer, a turn that never stops (noise), the page hidden,
+ *                          or when send() answers `{ converse: 'ended' }` (the end words, the server's); `{ converse:
+ *                          'on' }` starts it. A tap on the microphone while it reads CUTS it: the voice stops, it listens,
+ *                          and that next message goes with `cut: { after }` (the last words heard, `heard()`).
  *   wakeEnd                the end words of a dictation the wake word started (`handle.dictate`), named in a line
  *                          under the switch ("Say “send” to send"); none: no line. Changed with `handle.wakeEnd = [...]`.
  *   handle.dictate({ endWords, silenceMs })  starts a dictation as the microphone button does, which ENDS ON ITS
@@ -308,7 +317,7 @@ export const VIEWS = Object.freeze(['simple', 'detailed']);
 /* The words this screen uses: a dictionary needs these keys. */
 export const KEYS = Object.freeze(['send', 'placeholder', 'empty', 'view', 'simple', 'detailed', 'working', 'waiting', 'done', 'no-status', 'asks', 'open', 'outside',
     'not-read', 'read', 'remind', 'reminded', 'urgent', 'urgent-told', 'steps', 'no-steps', 'files', 'no-files', 'terminal', 'not-sent', 'send-again', 'step-one', 'steps-many', 'today', 'yesterday', 'quiet', 'stopped',
-    'mic', 'mic-stop', 'auto-send', 'auto-on', 'stop-on-send', 'stop-on-send-off', 'settings', 'voice-placeholder', 'voice-calibrating', 'voice-listening', 'voice-hearing', 'voice-transcribing', 'voice-wait', 'voice-off', 'voice-not-sent', 'speak', 'speak-stop', 'read-aloud', 'read-aloud-sub', 'replies', 'replies-more', 'replies-less',
+    'mic', 'mic-stop', 'auto-send', 'auto-on', 'stop-on-send', 'stop-on-send-off', 'settings', 'voice-placeholder', 'voice-calibrating', 'voice-listening', 'voice-hearing', 'voice-transcribing', 'voice-wait', 'voice-off', 'voice-not-sent', 'speak', 'speak-stop', 'read-aloud', 'read-aloud-sub', 'converse', 'converse-sub', 'converse-on', 'converse-end', 'converse-turn', 'converse-noise', 'converse-mic', 'replies', 'replies-more', 'replies-less',
     'recommended', 'recommended-value', 'recommended-order', 'suggestion', 'suggest-take',
     'attach', 'remove-file', 'sending-files', 'attach-where', 'draw-open', 'draw-again', 'drawn-from', 'draw-marked', 'draw-colour', 'draw-undo', 'draw-clear', 'draw-cancel', 'draw-done', 'draw-note', 'draw-hint',
     'copy', 'copied', 'copy-md', 'copy-rich', 'see-details', 'see-more', 'see-less', 'note', 'tip', 'important', 'warning', 'caution', 'badge-ok', 'badge-todo', 'badge-blocked', 'badge-warn',
@@ -321,7 +330,8 @@ export const KEYS = Object.freeze(['send', 'placeholder', 'empty', 'view', 'simp
     'decide', 'media', 'media-pictures', 'media-files', 'media-none', 'see-in-thread', 'done-end', 'done-end-note', 'dictated', 'said-to', 'side-now', 'side-machine', 'side-nothing', 'history-changed',
     'chart', 'chart-table', 'chart-show', 'chart-other', 'chart-total', 'earlier', 'media-earlier', 'panel', 'panel-show', 'panel-hide', 'panel-empty', 'panel-done', 'panel-not-saved',
     'request-preview', 'request-fold', 'request-see-all', 'request-see', 'request-outside', 'request-before', 'request-after', 'request-why', 'request-hold', 'request-undo',
-    'request-accepted', 'request-refused', 'request-ended', 'request-irreversible', 'request-many', 'request-refuse-all', 'request-accept-all', 'request-accept-others', 'request-accept-n', 'request-others',
+    'request-accepted', 'request-refused', 'request-ended', 'request-irreversible', 'request-many', 'request-refuse-all', 'request-accept-all', 'request-accept-others', 'request-accept-others-one', 'request-accept-n', 'request-others',
+    'request-head', 'request-head-from', 'request-group', 'request-title', 'request-yes', 'request-yes-only', 'request-no-note',
     'req-quoted', 'req-a-message', 'req-a-folder', 'req-an-event', 'req-an-invitation', 'req-new-event', 'req-a-contact', 'req-a-machine', 'req-a-request', 'req-file-size', 'req-size-bytes',
     'req-size-kb', 'req-size-mb', 'req-mail-send', 'req-mail-send-to', 'req-mail-schedule', 'req-mail-schedule-to', 'req-mail-draft', 'req-mail-draft-to', 'req-mail-reply', 'req-mail-reply-on',
     'req-mail-reply-all', 'req-mail-reply-all-on', 'req-mail-forward', 'req-mail-forward-to', 'req-mail-move', 'req-mail-flag', 'req-mail-delete', 'req-keeps-none', 'req-keeps-files', 'req-leaves',
@@ -375,6 +385,19 @@ export const AUTO_SEND_MS = 3000;
 /* The silences the person may choose instead (the small menu, under "send when I stop"). 04-11, a speech
    specialist's advice: composing a message, thinking pauses last 2 to 4 s; 1 s is a conversation's. */
 export const AUTO_SEND_CHOICES = [2000, 3000, 5000, 8000];
+/* VOICE CONVERSATION (17-12), the voice box's rules: a turn ends after this long a quiet (the box: 2.5 s; here one does
+   not dictate a long message); nobody speaking this long after an answer ends it; a turn this long is the room (a TV). */
+export const CONVERSE_SILENCE_MS = 2000;
+export const CONVERSE_START_MS = 8000;
+export const CONVERSE_LONGEST_MS = 60_000;
+/* After the answer is read: this long before it listens again (another message may follow); while its tool still acts,
+   it waits, up to CONVERSE_WAIT_MS from the start. A beat older than CONVERSE_BUSY_MS is not "acting". */
+export const CONVERSE_AGAIN_MS = 1000;
+export const CONVERSE_WAIT_MS = 120_000;
+export const CONVERSE_BUSY_MS = 30_000;
+export const LONG_PRESS_MS = 500;
+/* The words a cut answer stopped after, as the agent is told (cut: { after }). */
+export const CUT_AFTER_MAX = 300;
 /* A dictation that ends on its own (handle.dictate: a wake word started it): sent after this long a quiet at most. */
 export const END_SILENCE_MS = 4000;
 /* How long a line about a dictation not sent stays (typing in the box takes it away sooner). */
@@ -389,7 +412,8 @@ export const NOTE_MS = 20_000;
 const foldWord = (w) => String(w ?? '').normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[\p{P}\p{S}]+/gu, '');
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 export function endWordsOf(list) {
-    const all = (Array.isArray(list) ? list : String(list ?? '').split(/[,，、;]/u)).map((w) => String(w ?? '').trim().split(/\s+/u).map(foldWord).filter(Boolean)).filter((w) => w.length > 0);
+    /* Given again as it gives them (a phrase already split, as startDictation keeps them): the same phrase, not one glued word. */
+    const all = (Array.isArray(list) ? list : String(list ?? '').split(/[,，、;]/u)).map((w) => (Array.isArray(w) ? w.join(' ') : String(w ?? '')).trim().split(/\s+/u).map(foldWord).filter(Boolean)).filter((w) => w.length > 0);
     /* The longest first: "Mésange envoie" before "envoie". */
     return all.sort((a, b) => b.length - a.length);
 }
@@ -462,6 +486,10 @@ export const ACTIONS_MAX = 4;
 export const LINKS_MAX = 8;
 /* A message without a short version is folded beyond about so many lines (simple view). */
 export const FOLD_LINES = 12;
+/* The latest turn of the agent: so many of its last messages are never folded (16-12). */
+export const TURN_OPEN = 5;
+/* What the person opened or folded, kept on the device: so many messages per conversation, the newest choices. */
+export const FOLD_KEEP = 500;
 /* Read no deeper than this: quotes in lists in quotes... */
 const DEPTH_MAX = 8;
 export const LEVELS = Object.freeze(['needs-you', 'news', 'trace']);
@@ -984,9 +1012,9 @@ export function view(data, { words = {}, view: as = 'simple', now = Date.now(), 
        since the person's last one is whole too -- a message and the question after it are read together. */
     const lastPerson = messages.map((m) => m.from).lastIndexOf('person');
     const turnOf = messages.slice(lastPerson + 1).filter((m) => m.from !== 'person' && m.from !== 'system');
-    /* only when that turn ends on a question waiting for an answer: what leads to it is read with it (a turn of
-       plain messages keeps the rule of #87: one pushed up folds once seen and gone) */
-    const latestTurn = new Set(turnOf.some((m) => m.kind === 'ask' && openQuestion(m, answered)) ? turnOf.map((m) => m.id) : []);
+    /* 16-12 (the owner): whether it ends on a question or not, its last TURN_OPEN messages stay whole (a long run of
+       work alone does not unroll it all); a turn that ends on a question waiting is whole, as on 08-12. */
+    const latestTurn = new Set((turnOf.some((m) => m.kind === 'ask' && openQuestion(m, answered)) ? turnOf : turnOf.slice(-TURN_OPEN)).map((m) => m.id));
     /* An answer whose question is the agent's message just before it needs no quote: the question is in sight. */
     const justBefore = (m) => { const i = all.indexOf(m); for (let k = i - 1; k >= 0; k--) { const x = all[k]; if (x.from === 'system') continue; if (x.from === 'person') continue; return x.id === m.answers; } return false; };
     const items = messages.map((m) => {
@@ -3170,6 +3198,8 @@ export function requestOf(r, { words, locale } = {}) {
         yes: actOf(r.yes), no: actOf(r.no), more: actOf(r.more),
         others: (Array.isArray(r.others) ? r.others : []).map(actOf).filter(Boolean).slice(0, 2),
         re: reOf(r.re, say),
+        /* The conversation whose AI asks (16-12), by its name of the moment: named on the card outside that chat. */
+        conv: typeof r.conv === 'string' ? cut(r.conv.replace(/\s+/g, ' ').trim(), 80) : '',
         /* AN AUTONOMY FOR A WHILE (#455): its lines, each ticked at first, and the times it may be given. */
         lease: r.lease && typeof r.lease === 'object' && strings(r.lease.lines, 20, 200).length ? { lines: strings(r.lease.lines, 20, 200),
             minutes: [...new Set((Array.isArray(r.lease.minutes) ? r.lease.minutes : []).filter((m) => Number.isInteger(m) && m > 0 && m <= 1440))].slice(0, 6) } : null,
@@ -3205,7 +3235,7 @@ function requestYes(r, ctx, batch = '', choice = r.yes) {
     if (!r.hold) { requestDone(key, ctx, choice.id, 'yes', picked); return; }
     const ms = r.hold * 1000;
     const timer = setTimeout(() => { requestHolds.delete(key); requestDone(key, ctx, choice.id, 'yes', picked); if (batch) requestLive.get(batch)?.(); }, ms);
-    requestHolds.set(key, { until: Date.now() + ms, ms, timer, batch, label: choice.label });
+    requestHolds.set(key, { until: Date.now() + ms, ms, timer, batch, label: choice === r.yes ? requestVerb(choice.label, ctx.words) || choice.label : choice.label });
     requestLive.get(key)?.();
     if (batch) requestLive.get(batch)?.();
 }
@@ -3220,6 +3250,32 @@ function requestNo(r, ctx) {
     if (!r.no || requestHolds.has(key) || requestGone.has(key)) return;
     requestDone(key, ctx, r.no.id, 'no');
 }
+/* CLEAR FOR ALL (16-12, the owner): a card says who asks and that nothing is done without a yes -- a band
+   « The AI asks for your permission » (naming its conversation outside its own chat), the title as a question, « Yes,
+   send » filled and « No » outlined, and « No: nothing is done. » under them. Drawn here only, on the cards the
+   application makes: never from what the agent writes. */
+const requestAsk = (r, words) => (/[?？]\s*$/.test(r.title) ? r.title : said(words, 'request-title', { title: r.title }));
+/* The verb of « Yes, send » in the screen's words: a label said from its key already is; an older card's plain English
+   verb is taken back to its key; any other word is not mixed in (« Oui, send »): then « Yes » alone. */
+const REQUEST_YES_EN = Object.freeze({ send: 'send', reply: 'send', schedule: 'schedule', 'save draft': 'save-draft', forward: 'forward', move: 'move', mark: 'mark',
+    delete: 'delete', remove: 'delete', create: 'create', 'create and invite': 'create-invite', change: 'change', edit: 'change', modify: 'change', add: 'add', update: 'update',
+    run: 'run', type: 'type', open: 'open', write: 'write', accept: 'accept', allow: 'accept', decline: 'decline', maybe: 'maybe', answer: 'answer' });
+const requestVerb = (label, words) => {
+    const own = Object.keys(words ?? {}).some((k) => k.startsWith('req-yes-') && words[k] === label);
+    const en = REQUEST_YES_EN[String(label).trim().toLowerCase()];
+    return own ? label : en ? said(words, `req-yes-${en}`) : '';
+};
+const requestYesSaid = (label, words) => {
+    if (/^(oui|yes)\b/i.test(label)) return label;
+    const verb = requestVerb(label, words);
+    return verb ? said(words, 'request-yes', { act: verb.charAt(0).toLocaleLowerCase() + verb.slice(1) }) : said(words, 'request-yes-only');
+};
+const requestBand = (r, ctx, words) => {
+    const conv = ctx.inChat ? '' : String(ctx.conv ?? r.conv ?? '').trim();
+    const band = el('p', 'parley-request-band');
+    band.append(icon('shield-check', 'parley-sign'), el('span', '', conv ? said(words, 'request-head-from', { conv: cut(conv, 80) }) : said(words, 'request-head')));
+    return band;
+};
 const requestIcon = (kind) => { const s = el('span', 'parley-request-icon'); s.dataset.kind = kind; s.append(icon(REQUEST_ICON[kind] ?? REQUEST_ICON.other, 'parley-sign')); return s; };
 /* The words that wait while it goes: "Send in a moment", its time running out, Undo. */
 function holdBar(h, label, words, undo) {
@@ -3302,9 +3358,11 @@ function requestSheet(r, ctx) {
     let gone = false;
     const close = () => { if (gone) return; gone = true; shade.remove(); steps.closed('request'); };
     const head = el('div', 'parley-request-sheet-head');
-    const hw = el('div', 'parley-request-hw'); hw.append(el('b', 'parley-request-title', r.title)); if (r.sub) hw.append(el('span', 'parley-request-sub', r.sub));
+    const hw = el('div', 'parley-request-hw'); hw.append(el('b', 'parley-request-title', r.state ? r.title : requestAsk(r, words))); if (r.sub) hw.append(el('span', 'parley-request-sub', r.sub));
     head.append(requestIcon(r.kind), hw);
-    sheet.append(el('span', 'parley-request-grip'), head);
+    sheet.append(el('span', 'parley-request-grip'));
+    if (!r.state) sheet.append(requestBand(r, ctx, words));
+    sheet.append(head);
     if (r.re) sheet.append(reRow(r.re, ctx, words, r.kind));
     for (const x of r.risk) { const b = el('div', 'parley-request-risk'); b.append(icon('triangle-alert', 'parley-sign'), el('span', '', x)); sheet.append(b); }
     sheet.append(requestBody(r, words, true));
@@ -3314,9 +3372,10 @@ function requestSheet(r, ctx) {
     if (!r.state && ctx.act && !requestHolds.has(key) && !requestGone.has(key)) {
         acts.append(el('span', 'parley-request-grow'));
         if (r.no) acts.append(button(r.no.label, 'parley-request-no', () => { close(); requestNo(r, ctx); }));
-        if (r.yes) acts.append(button(r.yes.label, 'parley-request-yes', () => { close(); requestYes(r, ctx); }));
+        if (r.yes) acts.append(button(requestYesSaid(r.yes.label, words), 'parley-request-yes', () => { close(); requestYes(r, ctx); }));
     }
     sheet.append(acts);
+    if (!r.state && ctx.act && r.no && !requestHolds.has(key) && !requestGone.has(key)) sheet.append(el('p', 'parley-request-no-note', said(words, 'request-no-note')));
     shade.append(sheet);
     shade.addEventListener('click', (e) => { if (e.target === shade) close(); });
     shade.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
@@ -3339,15 +3398,16 @@ export function requestCard(given, ctx = {}) {
     card.dataset.kind = r.kind; card.dataset.key = key;
     if (r.irreversible) card.dataset.irreversible = 'true';
     const paint = () => {
-        if (r.state) { card.dataset.state = r.state.decision; card.replaceChildren(requestDecided(r, words, ctx.locale, ctx)); return; }
+        if (r.state) { card.dataset.state = r.state.decision; card.removeAttribute('role'); card.removeAttribute('aria-label'); card.replaceChildren(requestDecided(r, words, ctx.locale, ctx)); return; }
+        card.setAttribute('role', 'group'); card.setAttribute('aria-label', said(words, 'request-group', { title: r.title }));
         const open = requestOpen.has(key) ? requestOpen.get(key) : ctx.open === true;
         card.dataset.open = String(open);
         const head = button('', 'parley-request-head', () => { requestOpen.set(key, !open); paint(); ctx.onFold?.(!open); });
         head.setAttribute('aria-expanded', String(open));
-        const hw = el('span', 'parley-request-hw'); hw.append(el('span', 'parley-request-title', r.title)); if (r.sub) hw.append(el('span', 'parley-request-sub', r.sub));
+        const hw = el('span', 'parley-request-hw'); hw.append(el('span', 'parley-request-title', requestAsk(r, words))); if (r.sub) hw.append(el('span', 'parley-request-sub', r.sub));
         head.append(requestIcon(r.kind), hw, el('span', 'parley-request-chev', said(words, open ? 'request-fold' : 'request-preview')));
         if (ctx.when) head.title = ctx.when;
-        const parts = [head];
+        const parts = [requestBand(r, ctx, words), head];
         if (r.re) parts.push(reRow(r.re, ctx, words, r.kind));
         for (const x of r.risk) { const b = el('div', 'parley-request-risk'); b.append(icon('triangle-alert', 'parley-sign'), el('span', '', x)); parts.push(b); }
         if (r.lease) parts.push(leaseFields(r, words, paint));
@@ -3371,11 +3431,12 @@ export function requestCard(given, ctx = {}) {
                     acts.append(dots);
                 }
                 if (r.no) { const b = button(r.no.label, 'parley-request-no', () => requestNo(r, ctx)); b.dataset.act = r.no.id; b.disabled = Boolean(gone); acts.append(b); }
-                if (r.yes) { const b = button(r.yes.label, 'parley-request-yes', () => requestYes(r, ctx)); b.dataset.act = r.yes.id; b.disabled = Boolean(gone) || (r.lease !== null && !choiceOf(r).lines.length); acts.append(b); }
+                if (r.yes) { const b = button(requestYesSaid(r.yes.label, words), 'parley-request-yes', () => requestYes(r, ctx)); b.dataset.act = r.yes.id; b.disabled = Boolean(gone) || (r.lease !== null && !choiceOf(r).lines.length); acts.append(b); }
                 if (more) acts.append(more);
             }
             if (gone) card.dataset.gone = gone; else delete card.dataset.gone;
             parts.push(acts);
+            if (ctx.act && r.no) parts.push(el('p', 'parley-request-no-note', said(words, 'request-no-note')));
         }
         card.replaceChildren(...parts);
     };
@@ -3409,7 +3470,7 @@ export function requestBlock(list, ctx = {}) {
             const line = el('div', 'parley-requests-line'); line.dataset.kind = r.kind; if (r.irreversible) line.dataset.irreversible = 'true';
             line.append(requestIcon(r.kind), el('span', 'parley-requests-title', r.title));
             if (r.irreversible) line.append(el('span', 'parley-requests-tag', said(words, 'request-irreversible')));
-            if (requestHolds.has(key)) line.append(el('span', 'parley-requests-tag', said(words, 'request-hold', { act: r.yes?.label ?? '' })));
+            if (requestHolds.has(key)) line.append(el('span', 'parley-requests-tag', said(words, 'request-hold', { act: requestVerb(r.yes?.label ?? '', words) || (r.yes?.label ?? '') })));
             const see = button(said(words, 'request-see'), 'parley-requests-see', () => { requestOpen.set(key, true); paint(); });
             see.setAttribute('aria-expanded', 'false'); see.title = r.title;
             line.append(see);
@@ -3426,7 +3487,7 @@ export function requestBlock(list, ctx = {}) {
             acts.append(el('span', 'parley-request-grow'));
             if (refusable.length) acts.append(button(said(words, 'request-refuse-all'), 'parley-request-no', () => { for (const r of refusable) requestNo(r, ctx); paint(); }));
             if (loose.length) {
-                const label = loose.length === pending.length ? said(words, 'request-accept-all') : said(words, 'request-accept-others', { count: loose.length });
+                const label = loose.length === pending.length ? said(words, 'request-accept-all') : said(words, loose.length === 1 ? 'request-accept-others-one' : 'request-accept-others', { count: loose.length });
                 acts.append(button(label, 'parley-request-yes', () => { for (const r of loose) requestYes(r, ctx, bkey); paint(); }));
             }
             parts.push(acts);
@@ -3462,34 +3523,31 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     /* When the thread was last worked out (view()): a look that brings nothing works it out again only after a while. */
     let viewedAt = 0;
     let folded = true;
-    /* Steps the person opened or closed, by group; messages unfolded: kept while the page is drawn again. */
+    /* Steps the person opened or closed, by group: kept while the page is drawn again. */
     const unfolded = new Map();
-    const expanded = new Set();
-    /* #87, 02-12 (the owner: it folded while he was still reading it): a message the newest has
-       just pushed up stays whole while it is on screen; it folds only once it has been seen and has
-       then left the screen by the reader's own hand (a wheel, a finger, a key: never the thread
-       following the newest by itself). `foldFrom` is the id that was newest at the last draw; `foldWait`, the
-       ones waiting to leave the screen; `foldSeen`, those of them seen on screen (the page shown);
-       `foldDone`, folded. Closure state, so it survives each redraw. */
-    let foldFrom = null;
-    const foldWait = new Set();
-    const foldSeen = new Set();
-    const foldDone = new Set();
-    /* #109: only fold a message tall enough to be worth it. A short one (a line
-       or two) collapsing to a bar is just noise. The outgoing message is still
-       on screen from the last draw when we decide, so measure it there. */
-    const FOLD_MIN_PX = 160;
-    /* True unless we can SEE it is short: only a real, positive height at or
-       below the floor suppresses the fold. A missing element or a zero height
-       (no layout yet, or a non-visual test env) keeps the old behaviour, so the
-       fix never hides a fold it cannot measure. */
-    const foldWorthIt = (id) => {
-        try { const b = thread.querySelector(`.parley-said[data-id="${(typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(id) : id}"]`); const h = b ? b.offsetHeight : 0; return !(h > 0 && h <= FOLD_MIN_PX); } catch { return true; }
+    /* FOLDING (16-12, the owner): 1. what is new is whole -- the agent's last TURN_OPEN messages of its latest turn, and
+       what came since the person last looked, on this device; 2. the rest, when long, folds only when the person comes
+       back to the chat (mount(), back()), never under their eyes: what was drawn whole stays whole until then
+       (`visitOpen`); 3. what the person opened or folded stays so, message by message, kept on this device by
+       conversation (`choice`: id -> true open, false folded; the FOLD_KEEP newest) -- their choice wins over 1 and 2. */
+    const FOLDS = draftKey ? `parley-fold:${draftKey}` : '';
+    const choice = new Map();
+    let seenAt = null;
+    try {
+        const kept = FOLDS ? JSON.parse(localStorage.getItem(FOLDS) || 'null') : null;
+        for (const [id, on] of Array.isArray(kept?.o) ? kept.o.slice(-FOLD_KEEP) : []) if (typeof id === 'string' && id) choice.set(id, on === 1);
+        if (Number.isFinite(kept?.at)) seenAt = kept.at;
+    } catch { /* unreadable, or a private window: nothing kept */ }
+    const keepFolds = () => {
+        if (!FOLDS) return;
+        try { localStorage.setItem(FOLDS, JSON.stringify({ o: [...choice].map(([id, on]) => [id, on ? 1 : 0]), ...(seenAt !== null ? { at: seenAt } : {}) })); } catch { /* full, or a private window: kept as long as the page */ }
     };
-    /* Only a message that will really look different once folded gets the countdown: one with
-       a short version, or longer than the fold. Anything else would show "folds soon" and
-       then stay as it was. */
-    const foldsAway = (item) => !item.pinned && (Boolean(item.short) || linesOf(item.text) > FOLD_LINES + 2);
+    const pickFold = (id, open) => {
+        choice.delete(id); choice.set(id, open);
+        while (choice.size > FOLD_KEEP) choice.delete(choice.keys().next().value);
+        keepFolds();
+    };
+    const visitOpen = new Set();
     const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     /* Drawings and coloured code, made once each; the addresses of drawings, let go at the end. */
     const cache = new Map();
@@ -3548,6 +3606,9 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     /* "Read answers aloud" (16-12): the application's own switch too, kept by it; shown where it can speak. */
     const readButton = Switch({ label: said(words, 'read-aloud'), sub: said(words, 'read-aloud-sub'), cls: 'parley-read-aloud' });
     if (typeof onReadAloud === 'function') dictation.append(readButton);
+    /* "Voice conversation" (17-12): not a setting, a moment -- on until it ends; shown where it can listen and speak. */
+    const converseButton = Switch({ label: said(words, 'converse'), sub: said(words, 'converse-sub'), cls: 'parley-converse-switch' });
+    dictation.append(converseButton);
     const searchButton = el('button', 'parley-search-open'); searchButton.type = 'button'; searchButton.append(sign('search'), el('span', '', said(words, 'search')));
     /* Every picture and file of the thread, as a gallery. */
     const mediaButton = el('button', 'parley-media-open'); mediaButton.type = 'button'; mediaButton.append(icon('images', 'parley-sign'), el('span', '', said(words, 'media')));
@@ -3813,7 +3874,11 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     /* THE REPLY THE AGENT SUGGESTS (#198), while their box is empty: one click, one touch or Tab makes it theirs. */
     const suggestRow = el('button', 'parley-suggest'); suggestRow.type = 'button'; suggestRow.hidden = true;
     let suggestion = '';
-    composer.append(quickRow, replyRow, suggestRow, form, countEl, problem);
+    /* In a voice conversation (17-12): one line, "In conversation · End", and nothing more. */
+    const converseRow = el('div', 'parley-converse'); converseRow.hidden = true; converseRow.setAttribute('role', 'status');
+    const converseEnd = el('button', 'parley-converse-end', said(words, 'converse-end')); converseEnd.type = 'button';
+    converseRow.append(el('span', 'parley-converse-on', said(words, 'converse-on')), el('span', 'parley-converse-dot', '·'), converseEnd);
+    composer.append(quickRow, replyRow, suggestRow, converseRow, form, countEl, problem);
     const reacting = reactionPicker();
     const shelf = mediaShelf();
     root.replaceChildren(zoom.box, drawer.box, shelf.box, reacting.box, dropZone, top, finder, main, panelBox, composer);
@@ -3831,7 +3896,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         if (answers && !given.about) { const asked = latest?.messages?.find((m) => m.id === answers && m.from === 'agent'); const zone = asked?.kind === 'ask' ? askedZone(asked.text) : null; if (zone) given = { ...given, about: zone }; }
         const more = { ...(via ? { via } : {}), ...given };
         const extra = Object.keys(more).length > 0;
-        try { await send(text, answers, ...(files?.length || extra ? [files?.length ? files : undefined] : []), ...(extra ? [more] : [])); await refresh(); return true; } catch (error) { problem.textContent = said(words, 'not-sent', { error: String(error?.message ?? error) }); problem.hidden = false; return false; }
+        try { const answer = await send(text, answers, ...(files?.length || extra ? [files?.length ? files : undefined] : []), ...(extra ? [more] : [])); conversed(answer); await refresh(); return true; } catch (error) { problem.textContent = said(words, 'not-sent', { error: String(error?.message ?? error) }); problem.hidden = false; return false; }
     };
     const fileButton = (file) => (file.open === null || !open ? null : button(said(words, 'open'), 'parley-open', () => open(file)));
     const time = (text, when) => { const t = el('time', 'parley-time', text); if (when) t.title = when; return t; };
@@ -4215,12 +4280,17 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         /* Folded: the short version cut to a title; opened: all of it, nothing lost. */
         const shortLine = (all = true) => paint2.inlines(inline(all ? item.short : item.shortCut || item.short), el('p', 'parley-short'));
         const important = (list) => list.filter((b) => b.t === 'alert' && b.kind === 'important');
-        const more = (key, open2) => { const b = button(said(words, open2 ? 'see-less' : key), 'parley-unfold', () => { if (open2) expanded.delete(item.id); else expanded.add(item.id); repaint(); }); b.setAttribute('aria-expanded', String(open2)); return b; };
+        const more = (key, open2) => { const b = button(said(words, open2 ? 'see-less' : key), 'parley-unfold', () => { pickFold(item.id, !open2); repaint(); }); b.setAttribute('aria-expanded', String(open2)); return b; };
         /* A question is never folded; the detailed view and a search unfold everything. */
         /* Nor is the newest message of the agent: nothing seems left below it, nothing to scroll for. */
         /* Nor a pinned one (20-11, the owner: pinned is kept to be read). */
-        if (item.kind === 'ask' || item.last || item.turn || item.pinned || v.view === 'detailed' || searching || foldWait.has(item.id)) return item.short ? [shortLine(), whole2()] : [whole2()];
-        const isOpen = expanded.has(item.id);
+        if (item.kind === 'ask' || item.pinned || v.view === 'detailed' || searching) return item.short ? [shortLine(), whole2()] : [whole2()];
+        /* Open by the rules (new, or drawn whole since the person came): the newest bare, the others with a way to fold;
+           the person's own choice, open or folded, before all. */
+        const picked = choice.get(item.id);
+        const byRule = item.last || item.turn || visitOpen.has(item.id);
+        if (picked === undefined && item.last) return item.short ? [shortLine(), whole2()] : [whole2()];
+        const isOpen = picked ?? byRule;
         if (item.short) {
             if (isOpen) return [shortLine(), whole2(), more('see-details', true)];
             return [shortLine(false), ...important(blocks).map((b) => paint2.blocks([b], el('div', 'parley-md'))), more('see-details', false)];
@@ -4241,7 +4311,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         return card(f, words, open, size);
     }
     const item0 = (row) => (row.type === 'message' ? row : {});
-    const requestCtx = (row) => ({ act: act ? (id, choice) => act(id, { id: row.id, text: row.text ?? '', ...(choice ? { choice } : {}) }) : null, words, steps, host: root, locale, key: row.key, time: row.time, when: row.when, schemes });
+    const requestCtx = (row) => ({ act: act ? (id, choice) => act(id, { id: row.id, text: row.text ?? '', ...(choice ? { choice } : {}) }) : null, words, steps, host: root, locale, key: row.key, time: row.time, when: row.when, schemes, inChat: true });
     function systemLine(row) {
         const line = el('div', 'parley-system'); line.dataset.from = 'system'; line.dataset.level = row.level; if (row.tone) line.dataset.tone = row.tone; line.dataset.id = row.id;
         if (row.when) line.title = row.when;
@@ -4765,7 +4835,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
        A reaction button shown by a tap is not in it: it is on the node, which is kept. */
     const idsOf = (row, out = []) => { if (row?.id) out.push(String(row.id)); for (const x of Array.isArray(row?.items) ? row.items : []) idsOf(x, out); return out; };
     const sigOf = (row) => {
-        const own = idsOf(row).map((id) => `${expanded.has(id) ? 'e' : ''}${foldWait.has(id) ? 'w' : ''}${foldDone.has(id) ? 'd' : ''}`).join('');
+        const own = idsOf(row).map((id) => `${choice.has(id) ? (choice.get(id) ? 'e' : 'f') : ''}${visitOpen.has(id) ? 'v' : ''}`).join('');
         return `${own}|${JSON.stringify(row)}`;
     };
     /* The thread made to hold these nodes in this order, moving only those that are not in their place:
@@ -4811,24 +4881,19 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         /* The times written with a zone too: their way, their zone, and today (a time of today says no day). */
         const whole = JSON.stringify([v.view, small, searching ? query.value : '', older, timesAs, zoneNow(), formatter('en-CA', { timeZone: zoneNow(), dateStyle: 'short' }).format(new Date())]);
         /* Each row by what it shows and what the reader did to it; the rest of the view (its items, already in the rows, apart). */
+        /* What is new now (the latest turn, the newest, what came since the person last looked): whole, and whole until they come back. */
+        const said2 = []; const walk = (r) => { if (r?.type === 'message' && r.from === 'agent' && r.id) said2.push({ r, at: Number.isFinite(r.written) ? r.written : r.at }); for (const x of Array.isArray(r?.items) ? r.items : []) walk(x); };
+        for (const r of v.rows) walk(r);
+        for (const { r, at } of said2) if (r.last || r.turn || (seenAt !== null && Number.isFinite(at) && at > seenAt)) visitOpen.add(r.id);
+        /* Looked at: what came up to now is read (the page shown), on this device. */
+        if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+            const newest = Math.max(-Infinity, ...said2.map((x) => x.at).filter(Number.isFinite));
+            if (Number.isFinite(newest) && (seenAt === null || newest > seenAt)) { seenAt = newest; keepFolds(); }
+        }
         const sigs = v.rows.map(sigOf);
         const mark = `${whole}\n${JSON.stringify({ ...v, rows: undefined, items: v.items.length })}\n${sigs.join('\n')}`;
         if (mark === shown) { anchor = null; return; }
         shown = mark;
-        /* #87: did a newer agent message just push the previous newest up? Then that one waits, whole, to leave the screen. */
-        const foldsWere = foldWait.size;
-        const curLast = v.rows.find((r) => r.type === 'message' && r.last)?.id ?? null;
-        if (foldFrom !== null && curLast !== null && curLast !== foldFrom
-            && !foldDone.has(foldFrom) && !foldWait.has(foldFrom)
-            && v.rows.some((r) => r.id === foldFrom && r.type === 'message' && r.from === 'agent' && foldsAway(r))
-            && foldWorthIt(foldFrom)) {
-            foldWait.add(foldFrom);
-            /* On screen, still as last drawn, while it was the newest: seen already. */
-            if (inSight(foldFrom)) foldSeen.add(foldFrom);
-        }
-        if (curLast !== null) foldFrom = curLast;
-        /* A message that began to wait is drawn in its row: that row is made again. */
-        if (foldWait.size !== foldsWere) sigs.splice(0, sigs.length, ...v.rows.map(sigOf));
         switcher.set(v.view);
         status.hidden = !v.status;
         if (v.status) { status.dataset.state = v.status.state; status.textContent = v.status.text; status.title = [v.status.text, v.status.when].filter(Boolean).join(' - '); }
@@ -4890,7 +4955,6 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         if (paging) { thread.scrollTop = Math.max(0, thread.scrollHeight - anchor); anchor = null; }
         if (searching) { mark2(moveToLast); moveToLast = false; }
         if (paging) { /* kept where it was, above */ } else if (atBottom && !searching) { bottom(); sticky = true; awayCount = 0; paintJump(); requestAnimationFrame(bottom); } else if (!searching) thread.scrollTop = keep;
-        lookSoon();
     }
     function paintLease(l) {
         leaseBar.hidden = !l || l.until <= Date.now();
@@ -4966,53 +5030,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     /* 29-11: shown when there is something to go down to -- news below, or more than a screen of thread --
        not for the last few lines. */
     const paintJump = () => { jump.hidden = sticky || (awayCount === 0 && thread.scrollHeight - thread.scrollTop - thread.clientHeight < thread.clientHeight * 0.6); jumpCount.textContent = awayCount > 0 ? String(awayCount) : ''; jumpCount.hidden = awayCount === 0; };
-    jump.addEventListener('click', () => { readerAt = Date.now(); sticky = true; awayCount = 0; bottom(); paintJump(); });
-    /* #87, 02-12: the messages waiting to fold, looked at -- on screen (the page shown): seen; seen and now off
-       the screen: folded, the reader's place kept (what folds above what is read must not move it). A message
-       never measured (no layout) is never folded: better whole than folded unseen. */
-    const inSight = (id) => {
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
-        const frame = thread.getBoundingClientRect?.(); const r = bubbleOf(id)?.getBoundingClientRect?.();
-        return Boolean(frame && r && frame.height > 0 && r.height > 0 && r.bottom > frame.top && r.top < frame.bottom);
-    };
-    const lookFolds = () => {
-        if (!foldWait.size) return;
-        const frame = thread.getBoundingClientRect?.();
-        if (!frame || !(frame.height > 0)) return;
-        const byReader = Date.now() - readerAt < READER_MS;
-        const shownNow = typeof document === 'undefined' || document.visibilityState !== 'hidden';
-        const gone = [];
-        for (const id of foldWait) {
-            const b = bubbleOf(id);
-            const r = b?.getBoundingClientRect?.();
-            if (!r || !(r.height > 0)) continue;
-            if (r.bottom > frame.top && r.top < frame.bottom) { if (shownNow) foldSeen.add(id); continue; }
-            if (byReader && foldSeen.has(id)) gone.push({ id, above: r.bottom <= frame.top, was: r.height });
-        }
-        if (!gone.length) return;
-        for (const g of gone) { foldWait.delete(g.id); foldSeen.delete(g.id); foldDone.add(g.id); }
-        const top = thread.scrollTop;
-        const wasSticky = sticky;
-        repaint();
-        if (wasSticky) return;
-        let shift = 0;
-        for (const g of gone) if (g.above) { const h = bubbleOf(g.id)?.getBoundingClientRect?.().height; if (h > 0 && h < g.was) shift += g.was - h; }
-        if (shift > 0) thread.scrollTop = Math.max(0, top - shift);
-    };
-    /* When the reader last moved the thread themselves: a scroll soon after is theirs. */
-    let readerAt = -Infinity;
-    const READER_MS = 1500;
-    const byHand = () => { readerAt = Date.now(); };
-    for (const type of ['wheel', 'touchmove', 'pointerdown', 'keydown']) thread.addEventListener(type, byHand, { passive: true });
-    let foldLooking = false;
-    const lookSoon = () => {
-        if (foldLooking || !foldWait.size) return;
-        foldLooking = true;
-        const go = () => { foldLooking = false; lookFolds(); };
-        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go); else setTimeout(go, 0);
-    };
-    thread.addEventListener('scroll', lookSoon, { passive: true });
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', lookSoon);
+    jump.addEventListener('click', () => { sticky = true; awayCount = 0; bottom(); paintJump(); });
     /* Painted at every move, not only when `sticky` turns: it turns within 40 px of the newest, still too near for the
        button, and a reader going further up (a finger, a wheel, slowly or in one throw) would never see it come. */
     thread.addEventListener('scroll', () => { sticky = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40; if (sticky) awayCount = 0; paintJump(); }, { passive: true });
@@ -5417,10 +5435,14 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         sendings.add(x);
         thread.append(row);
         sticky = true; awayCount = 0; paintJump(); bottom(); requestAnimationFrame(() => { if (sendings.has(x)) bottom(); });
-        /* Dictated with "read answers aloud" on: the agent is told, and what it answers next is read (a typed one ends that). */
-        const aloud = via === 'voice' && readOn && typeof voice?.speak === 'function';
-        aloudWatch = aloud ? new Set(agentIds()) : null;
-        const ok = await say(text, answers, undefined, via, { ...(about ?? {}), ...(aloud ? { aloud: true } : {}) });   /* it read the thread again: the message is in it, most often */
+        /* Dictated with "read answers aloud" on: the agent is told, and what it answers next is read (a typed one ends that).
+           In a voice conversation, its answer is read even to a typed message; the agent is told it talks only when dictated. */
+        const speaks = typeof voice?.speak === 'function';
+        const aloud = via === 'voice' && speaks && (readOn || Boolean(conv));
+        aloudWatch = aloud || (conv && speaks) ? new Set(agentIds()) : null;
+        const talk = conv && via === 'voice' ? { converse: true, ...(conv.cut ? { cut: conv.cut } : {}) } : {};
+        if (conv) { conv.cut = null; conv.since = Date.now(); }
+        const ok = await say(text, answers, undefined, via, { ...(about ?? {}), ...(aloud ? { aloud: true } : {}), ...talk });   /* it read the thread again: the message is in it, most often */
         if (!sendings.has(x)) return ok;
         /* Sent, and the thread read since does not show it (an application that keeps it elsewhere): it goes, as before.
            That look failed: the next one that does not fail takes it away, if the thread has not shown it by then. */
@@ -5523,13 +5545,15 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         let given = null;
         try { given = voice?.speak?.(String(text ?? '')) ?? null; } catch { given = null; }
         if (!given) { paintSpeakers(); return; }
-        const mine = { id, stop: () => given.stop?.() };
+        const mine = { id, stop: () => given.stop?.(), heard: () => { try { return String(given.heard?.() ?? ''); } catch { return ''; } } };
         reading = mine; paintSpeakers();
+        /* A conversation listening while nothing was said yet: the page would hear itself -- it listens again after. */
+        if (conv && stopping && !ending?.spoke) quiet();
         Promise.resolve(given.done).catch(() => {}).then(() => {
             if (reading !== mine) return;
             reading = null; paintSpeakers();
             const next = aloudQueue.shift();
-            if (next) readNow(next.id, next.text);
+            if (next) readNow(next.id, next.text); else turnAgain();
         });
     };
     const stopReading = () => { aloudQueue.length = 0; const was = reading; reading = null; try { was?.stop(); } catch { /* as above */ } paintSpeakers(); };
@@ -5569,6 +5593,8 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     /* The end of a dictation that ends on its own: what is in the box goes, and the microphone stops. */
     const finish = () => {
         const e = ending; ending = null; disarm(); clearTimeout(longest);
+        /* A conversation's turn with nothing said (8 s after an answer): the conversation ends there, in silence. */
+        if (e?.converse && !box.value.trim()) { quiet(); giveBack(e.draft); converse(false); stayIn(); return; }
         if (!e?.check) { const sent = sendBox(); quiet(); stayIn(); if (e?.draft) void sent.then(() => giveBack(e.draft)); return; }
         quiet(); stayIn();
         void settleChecked(e);
@@ -5608,6 +5634,9 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         mic.title = auto ? `${label} - ${said(words, 'auto-on')}` : label; mic.setAttribute('aria-label', mic.title);
         autoButton.set(auto); stopButton.set(stopOnSend); wakeButton.set(wakeOn); readButton.set(readOn);
         readButton.hidden = typeof voice?.speak !== 'function';
+        converseButton.set(Boolean(conv)); converseButton.hidden = !canConverse();
+        converseRow.hidden = !conv; form.dataset.converse = mic.dataset.converse = conv ? 'on' : '';
+        if (conv && !on) { mic.title = said(words, 'converse-mic'); mic.setAttribute('aria-label', mic.title); }
         field.dataset.voice = form.dataset.voice = on ? hearing || 'listening' : '';
         paintGo(); paintSuggest();
         box.placeholder = said(words, on ? 'voice-placeholder' : 'placeholder');
@@ -5667,9 +5696,25 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     mic.addEventListener('click', () => {
         /* Speaking on a touch screen: the keyboard goes away, and stays away. */
         if (touching && document.activeElement === box) box.blur();
+        /* The click that ends a long press: the press did it. */
+        if (pressedLong) { pressedLong = false; return; }
+        if (conv) { tapInConversation(); stayIn(); return; }
         if (stopping) { quiet(); stayIn(); return; }
         void startDictation(null);
     });
+    /* A LONG PRESS on the microphone (17-12): the voice conversation, on or off.
+       tap-ok: the press only starts a timer; held LONG_PRESS_MS it acts, any release or slide before it cancels. */
+    let pressTimer; let pressedLong = false;
+    const unpress = () => { clearTimeout(pressTimer); pressTimer = undefined; };
+    mic.addEventListener('pointerdown', (event) => {
+        if (event.button !== undefined && event.button !== 0) return;
+        pressedLong = false; unpress();
+        if (!canConverse()) return;
+        pressTimer = setTimeout(() => { pressTimer = undefined; pressedLong = true; converse(!conv); }, LONG_PRESS_MS);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) mic.addEventListener(type, unpress);
+    /* A touch screen's own menu on a long press: not on this button. */
+    mic.addEventListener('contextmenu', (event) => { if (canConverse()) event.preventDefault(); });
     /* `ends`: null (by hand), or { endWords, silenceMs } for one that ends on its own. True once listening. */
     const startDictation = async (ends) => {
         if (starting || !voice || stopping) return false;
@@ -5684,9 +5729,10 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
             if (ends) {
                 const silenceMs = Number(ends.silenceMs) > 0 ? Number(ends.silenceMs) : END_SILENCE_MS;
                 ending = { endWords: endWordsOf(ends.endWords ?? []), silenceMs, startMs: Number(ends.startMs) > 0 ? Number(ends.startMs) : silenceMs,
-                    check: typeof ends.check === 'function' ? ends.check : null, draft: box.value.trim() ? box.value : '', spoke: false };
+                    check: typeof ends.check === 'function' ? ends.check : null, draft: box.value.trim() ? box.value : '', spoke: false, converse: ends.converse === true };
                 if (ending.draft) { box.value = ''; grow(); }
-                if (Number(ends.maxMs) > 0) longest = setTimeout(() => { if (ending) finish(); }, Number(ends.maxMs));
+                /* A conversation's turn that never stops is the room (a TV), not talk: nothing sent, the conversation ends. */
+                if (Number(ends.maxMs) > 0) longest = setTimeout(() => { if (!ending) return; if (ending.converse) { quiet(); converse(false); holdNote(said(words, 'converse-noise')); return; } finish(); }, Number(ends.maxMs));
                 arm();
             }
         } catch {
@@ -5699,6 +5745,70 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         stayIn();
         return Boolean(stopping);
     };
+    /* ---- VOICE CONVERSATION (17-12): listen, send, read the answer, listen again; the same words as a voice box's. ---- */
+    let conv = null;
+    const canConverse = () => Boolean(voice?.listen) && typeof voice?.speak === 'function';
+    const turnWords = () => String(said(words, 'converse-turn') ?? '').split('|').map((w) => w.trim()).filter(Boolean);
+    /* Its tool says it still acts (a beat of the last half-minute): another message may come -- not yet its turn to listen. */
+    const agentActs = () => { const beat = latest?.pulse?.busy === true ? stamp(latest.pulse.at) : null; return beat !== null && Date.now() - beat < CONVERSE_BUSY_MS; };
+    const listenTurn = async () => {
+        if (!conv || stopping || starting || reading) return;
+        clearTimeout(conv.timer);
+        const started = await startDictation({ endWords: turnWords(), silenceMs: CONVERSE_SILENCE_MS, startMs: CONVERSE_START_MS, maxMs: CONVERSE_LONGEST_MS, converse: true });
+        if (!started && conv && !stopping) converse(false);
+    };
+    /* Read to its end, nothing more waiting: its turn to listen, once the agent has answered and stopped. */
+    const turnAgain = () => {
+        if (!conv) return;
+        clearTimeout(conv.timer);
+        conv.timer = setTimeout(() => {
+            if (!conv || reading || stopping) return;
+            if (agentActs() && Date.now() - conv.since < CONVERSE_WAIT_MS) { turnAgain(); return; }
+            void listenTurn();
+        }, CONVERSE_AGAIN_MS);
+    };
+    /* `on`: started (a press, the switch, or the server's « on discute »); `listen`: at once (by hand), or after the answer. */
+    const converse = (on, { listen = true, keepReading = false } = {}) => {
+        if (on === Boolean(conv)) return;
+        if (on) {
+            if (!canConverse()) return;
+            conv = { cut: null, timer: undefined, since: Date.now() };
+            /* What the agent says from now on is read (a reminder, an answer to a typed message too). */
+            aloudWatch ??= new Set(agentIds());
+            paintVoice();
+            /* Started by the server's words: the answer to come is read, then it listens. */
+            if (listen) void listenTurn();
+            return;
+        }
+        const was = conv; conv = null; clearTimeout(was?.timer);
+        if (!keepReading) { aloudWatch = null; stopReading(); }
+        if (stopping) quiet();
+        paintVoice();
+    };
+    /* What the server said of the message sent: its end words ended the conversation, or its start words started it. */
+    const conversed = (answer) => {
+        const c = answer && typeof answer === 'object' ? answer.converse : undefined;
+        if (c === 'ended' && conv) converse(false, { keepReading: true });
+        else if (c === 'on' && !conv) converse(true, { listen: false });
+    };
+    /* A tap in a conversation: while it reads, CUT -- the voice stops, it listens, the next message says where it was cut;
+       while it listens, the turn goes now; while it waits, it listens now. */
+    const tapInConversation = () => {
+        if (reading) {
+            const after = reading.heard().replace(/\s+/g, ' ').trim().slice(0, CUT_AFTER_MAX);
+            stopReading();
+            conv.cut = { after };
+            void listenTurn();
+            return;
+        }
+        if (stopping) { if (ending?.converse && box.value.trim()) finish(); else { quiet(); converse(false); } return; }
+        void listenTurn();
+    };
+    converseButton.addEventListener('click', () => { converse(!conv); stayIn(); });
+    converseEnd.addEventListener('click', () => { converse(false); stayIn(); });
+    /* The page hidden or locked: never left listening on its own. */
+    const hidden = () => { if (document.hidden && conv) converse(false); };
+    document.addEventListener('visibilitychange', hidden);
     stopButton.addEventListener('click', () => {
         stopOnSend = !stopOnSend;
         if (onStopOnSend) { try { onStopOnSend(stopOnSend); } catch { /* the application's business */ } } else { try { if (stopOnSend) localStorage.removeItem('parley-stop-on-send'); else localStorage.setItem('parley-stop-on-send', 'off'); } catch { /* a private window */ } }
@@ -5843,6 +5953,8 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         get readAloud() { return readOn; }, set readAloud(v) { readOn = Boolean(v); if (!readOn) { aloudWatch = null; aloudQueue.length = 0; } paintVoice(); },
         /* Stops what is read aloud now, and what waited its turn. */
         stopReading,
+        /* The voice conversation (17-12): on or off, as a long press does. */
+        get conversing() { return Boolean(conv); }, set conversing(v) { converse(Boolean(v)); },
         get wakeEnd() { return wakeEnd; }, set wakeEnd(list) { paintWakeEnd(list); },
         /* A dictation that ends on its own (see the head of this file); false when it could not start. */
         dictate: (ends = {}) => startDictation({ endWords: ends.endWords ?? [], silenceMs: ends.silenceMs, startMs: ends.startMs, maxMs: ends.maxMs, check: ends.check }),
@@ -5858,6 +5970,8 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         get side() { return side; }, set side(given) { setSide(given); },
         get folded() { return panel ? (beside() ? panelFolded : !panelSheet) : true; }, set folded(v) { panelFolded = Boolean(v); if (panelFolded && panelSheet) showSheet(false); placePanel(); },
         get layers() { return steps.open; },
-        destroy() { untaps(); steps.destroy(); gone = true; stopReading(); for (const x of sendings) clearTimeout(x.wait); quiet(); letGo([]); for (const u of urls) try { URL.revokeObjectURL(u); } catch { /* gone */ } document.removeEventListener('pointerdown', away); document.removeEventListener('visibilitychange', lookSoon); document.removeEventListener('pointerdown', awayFromSheet); clearTimeout(hush); if (timer) clearInterval(timer); clearTimeout(hiding); watch?.disconnect(); settle?.disconnect(); watchQuick?.disconnect(); seeing?.disconnect(); root.replaceChildren(); root.classList.remove('parley'); delete root.dataset.view; delete root.dataset.panel; },
+        /* The person comes back to the chat (an application that keeps it drawn meanwhile): what is old and long folds now. */
+        back() { visitOpen.clear(); repaint(); },
+        destroy() { untaps(); steps.destroy(); gone = true; converse(false); unpress(); document.removeEventListener('visibilitychange', hidden); stopReading(); for (const x of sendings) clearTimeout(x.wait); quiet(); letGo([]); for (const u of urls) try { URL.revokeObjectURL(u); } catch { /* gone */ } document.removeEventListener('pointerdown', away); document.removeEventListener('pointerdown', awayFromSheet); clearTimeout(hush); if (timer) clearInterval(timer); clearTimeout(hiding); watch?.disconnect(); settle?.disconnect(); watchQuick?.disconnect(); seeing?.disconnect(); root.replaceChildren(); root.classList.remove('parley'); delete root.dataset.view; delete root.dataset.panel; },
     };
 }

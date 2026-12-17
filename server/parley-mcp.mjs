@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.17.120';
+export const VERSION = '0.17.124';
 /* A message may be long: the screen folds it, and shows its short version first. */
 export const TEXT_MAX = 16000;
 /* Its short version: a title of one or two lines. */
@@ -109,7 +109,13 @@ const attached = (m) => (Array.isArray(m.files) ? m.files.slice(0, 10).map((f) =
 export const DICTATED = 'dictated: may hold recognition mistakes; ask when a key word seems wrong';
 /* 16-12: dictated on a device that reads the answer aloud -- as a voice box's answer: for the ear. */
 export const ALOUD = 'your answer will be read aloud: short sentences, real pauses, its structure said first; no table, no code';
-const dictatedNote = (m) => (m.aloud === true ? `${DICTATED}; ${ALOUD}` : DICTATED);
+/* 17-12: in a voice conversation (the page's), as a voice box's: a few sentences, then the turn given back. */
+export const CONVERSE = 'a voice conversation: 4 to 6 short sentences, then hand the turn back with a question';
+/* 17-12: they cut the previous answer short while it was read (a page, a voice box). */
+export const cutNote = (m) => (m.cut && typeof m.cut === 'object'
+    ? `; they cut your previous answer short${m.cut.after ? ` after "${plain(m.cut.after, 300)}"` : ''}: answer what they say now, do not start that answer again, then offer to go on, in their language ("Je reprends la suite ?")`
+    : '');
+const dictatedNote = (m) => `${m.aloud === true ? `${DICTATED}; ${ALOUD}${m.converse === true ? `; ${CONVERSE}` : ''}` : DICTATED}${cutNote(m)}`;
 /* What each reaction of the default set asks of the agent. The person picks
    one on a message of the agent; the application may offer another set: an
    unknown one is given by its name. */
@@ -466,7 +472,7 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             const where = roomOf(room);
             const ids = toOf(to, where);
             post({ kind: 'say', text: body, ...brief(short), ...(offer ? { suggest: offer } : {}), ...(ids ? { to: ids } : {}), ...inRoom(where, re, forward) });
-            return `Posted${where ? ` in the room ${where.name}` : ''}. ${ids ? 'It is said aloud where you sent it, and shown on their screen.' : 'They will read it on their screen.'}${tooLong(short)}${nudge()}`;
+            return `Posted${where ? ` in the room ${where.name}` : ''}. ${ids ? 'It is said aloud where you sent it, and shown on their screen.' : 'They will read it on their screen.'}${asksInTell(body) ? ASK_HINT : ''}${tooLong(short)}${nudge()}`;
         },
         /* `many`: several of its choices may be ticked, sent together; a screen
            that does not know it shows them as single choices, which still answer. */
@@ -668,7 +674,7 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             const isBox = (m) => m.by && typeof m.by.name === 'string' && (!m.by.kind || m.by.kind === 'box');
             /* Signed by an AI or a program outside a room (Clavarium: an API key): not a box -- answered in this thread, never aloud. */
             const byOther = (m) => (m.by && typeof m.by.name === 'string' && !isBox(m) ? `Message from ${plain(m.by.name, 40)}${m.by.place ? ` (${plain(m.by.place, 40)})` : ''}, ${m.by.kind === 'ai' ? 'an AI or a program' : 'a person'} writing here (answer it here, with tell and no to: it reads this thread back): ` : null);
-            const from = (m) => inRoomLine(m) ?? byOther(m) ?? (m.by && typeof m.by.name === 'string' ? `Message from ${plain(m.by.name, 40)}${m.by.place ? ` (${plain(m.by.place, 40)})` : ''}, a voice box${m.by.why ? ` [${plain(m.by.why, 120)}]` : ''} (first, at once, say in a few words what you are about to do with doing to: ["${plain(m.by.id, 80)}"]; then answer it aloud with tell to: the same -- or with ask to: the same when your answer calls for theirs: the box listens after) (${DICTATED}): ` : null);
+            const from = (m) => inRoomLine(m) ?? byOther(m) ?? (m.by && typeof m.by.name === 'string' ? `Message from ${plain(m.by.name, 40)}${m.by.place ? ` (${plain(m.by.place, 40)})` : ''}, a voice box${m.by.why ? ` [${plain(m.by.why, 120)}]` : ''} (first, at once, say in a few words what you are about to do with doing to: ["${plain(m.by.id, 80)}"]; then answer it aloud with tell to: the same -- or with ask to: the same when your answer calls for theirs: the box listens after) (${DICTATED}${cutNote(m)}): ` : null);
             /* Who may hear an answer, when a voice box spoke: each by its room, its place and its id. */
             const boxes = () => { const list = speakers(); return list.length ? `\nVoice boxes here (tell with to: their ids; "the kitchen" said from one place means the one there, unless told otherwise): ${list.map((x) => `${x.name}${x.place ? ` · ${x.place}` : ''} (${x.id})`).join(', ')}.` : ''; };
             const said = (m) => (m.reaction ? reacted(m) : typeof m.pin === 'string' ? pinnedText(m) : `${from(m) ?? (m.answers ? `Answer to your question "${plain(m.question, 200)}": ` : m.re ? `Reply to your message "${plain(m.quote, 200)}"${m.via === 'voice' ? ` (${dictatedNote(m)})` : ''}: ` : m.via === 'voice' ? `Message (${dictatedNote(m)}): ` : 'Message: ')}${m.answers ? answerText(m) : plain(m.text)}${aboutText(m)}${attached(m)}`);
@@ -688,6 +694,17 @@ export const GALLERY = 'Pictures that go together (before and after, several pag
 export const SHORTER = 'For anything longer than a few lines, give a short version too (short): a title of one or two lines, shown first, the rest one tap away. Whatever asks them for an action or a decision, or says you are blocked, MUST be in the short version.';
 /* Which form of question, when: one line an agent keeps. */
 export const ASKING = 'Which form: one choice for a decision; several to tick when they pick which items to do, such as which batches to launch; no choices for an open question; a selector (input) when the answer is a setting -- a slider, a range, a scale, stars, a number, an order, a split, a small table to correct, a date. They can always answer in their own words. Several questions go on one card; steps: true only for long ones. When you do recommend an answer, say which with recommended (a choice, or the value a selector starts at); and when you would reply in their place, suggest that reply: never one you do not stand behind.';
+/* THE RULE FOR EVERY AI (17-12, the owner): a decision is a card, never a line at the end of a message. */
+export const DECIDING = "A question that waits for the person's decision always goes in a card (ask), never in a message (tell); several at once: one grouped card (--group).";
+export const NO_QUESTION_TELL = 'Never end a tell with a question.';
+/* A tell that reads as a question waiting for them: its text ends with "?", or it lists numbered choices and asks. */
+export const asksInTell = (text) => {
+    const t = String(text ?? '').replace(/\s+$/, '').replace(/[*_)\]"'\u00bb\u201d`]+$/, '');
+    if (/[?\uff1f]$/.test(t)) return true;
+    const numbered = String(text ?? '').split('\n').filter((l) => /^\s*\d{1,2}[.)]\s+\S/.test(l)).length;
+    return numbered >= 2 && /\?/.test(String(text ?? ''));
+};
+export const ASK_HINT = ' It reads as a question for their decision: ask it in a card next time (ask; several at once: --group), never at the end of a tell.';
 export const GROUPING = `Several decisions you need at once: ask them together, as one card (${GROUP_MAX} questions at most, never more); each one choice, several to tick, or free.`;
 /* ---- ONE HELP PER VERB ----
    Each verb's text is said twice, never written twice: joined, its parts are the MCP tool's description;
@@ -724,7 +741,7 @@ export const VERBS = {
     tell: {
         lines: [['parley tell [--short "title"] [--to ID,ID] [--room ID [--re MSG]] "text"', 'tell them something; --to: voice boxes that say it aloud; --room: in a room you are in']],
         notes: ['The text from standard input: parley tell - <<\'EOF\' ... EOF.', '--to ID,ID: the ids of voice boxes (commas, or --to again); the text alone is said.', ROOM_NOTE, '--forward MSG, with --room and --to (AIs of the room): hand that room message on, as it is.', SUGGEST_NOTE],
-        parts: ['Tell the person you work for something: where you are, what you did, what you found. They read it on their own screen, not in this terminal. It does not wait for an answer.', WRITING, SHORTER, RICH, CHARTS],
+        parts: ['Tell the person you work for something: where you are, what you did, what you found. They read it on their own screen, not in this terminal. It does not wait for an answer.', DECIDING, NO_QUESTION_TELL, WRITING, SHORTER, RICH, CHARTS],
         examples: EXAMPLES.tell,
         options: { '--short': 'value', '--suggest': 'value', '--to': 'list', '--room': 'value', '--re': 'value', '--forward': 'value' },
     },
@@ -735,7 +752,7 @@ export const VERBS = {
             ['parley ask [--short "title"] --group - <<\'EOF\' ... EOF', `several questions at once, one card, one Send: JSON on standard input, {"question": "intro, optional", "questions": [{"id", "label", "question", "choices"?, "many"?}]}, ${GROUP_MAX} at most (a question may carry an "input" selector instead of choices: slider, range, scale, stars, number, rank, split, table, date, time, datetime, text, yesno; "steps": true for long ones; "recommended": the choice you recommend, or in "input" the value its selector starts at)`],
         ],
         notes: ['On the command line: many is --pick-many, choices --choice (again for each), recommended --recommend, questions --group -.', '--to ID,ID: voice boxes to ask it aloud on (the box listens after). ' + ROOM_NOTE, SUGGEST_NOTE],
-        parts: ['Ask the person you work for a question, instead of asking it in the terminal. It does NOT wait: it posts the question and returns at once. Stop or go on with something else; you will be told in the terminal when a message arrives, then call read. A question they answered another way (a message typed later): close it with close.', ASKING, 'Several to tick: many: true.', GROUPING, 'Together: questions, instead of question and choices.', WRITING, RICH, CHARTS],
+        parts: ['Ask the person you work for a question, instead of asking it in the terminal. It does NOT wait: it posts the question and returns at once. Stop or go on with something else; you will be told in the terminal when a message arrives, then call read. A question they answered another way (a message typed later): close it with close.', DECIDING, ASKING, 'Several to tick: many: true.', GROUPING, 'Together: questions, instead of question and choices.', WRITING, RICH, CHARTS],
         examples: [...EXAMPLES.many, ...EXAMPLES.picture, ...EXAMPLES.group],
         options: { '--short': 'value', '--pick-many': 'flag', '--group': 'flag', '--choice': 'list', '--recommend': 'list', '--suggest': 'value', '--to': 'list', '--room': 'value', '--re': 'value' },
     },

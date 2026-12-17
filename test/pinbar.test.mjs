@@ -130,6 +130,8 @@ test("a pinned message stays unfolded; a click on its pin opens its menu, Unpin 
     const msgs = [
         { from: 'agent', id: 'L1', at: at(0), kind: 'say', text: long },
         { from: 'agent', id: 'L2', at: at(1), kind: 'say', text: long },
+        /* the person answered: L1 and L2 are no longer of the agent's latest turn (16-12) */
+        { from: 'person', id: 'p', at: at(2), kind: 'say', text: 'OK.' },
         { from: 'agent', id: 'z', at: at(2), kind: 'say', text: 'The newest.' },
     ];
     const pinned = [];

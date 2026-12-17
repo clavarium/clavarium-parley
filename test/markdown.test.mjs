@@ -20,8 +20,9 @@ async function shown(t, text, { refs = [], picture, diagram, highlight, short, o
     const root = document.createElement('div');
     document.body.append(root);
     const opened = [];
-    /* `after`: a later message of the agent, so that this one is not the newest (the newest is never folded). */
-    const handle = mount(root, { load: async () => ({ messages: [{ from, id: 'm', at: at(0), kind: 'say', text, refs, ...(short ? { short } : {}) }, ...(after ? [{ from: 'agent', id: 'n', at: at(1), kind: 'say', text: 'Next.' }] : [])] }), send: async () => {}, words: texts('en'), every: 0, touch: false,
+    /* `after`: the person's answer, then a later message of the agent, so that this one is neither the newest nor of
+       the agent's latest turn (both never folded, 16-12). */
+    const handle = mount(root, { load: async () => ({ messages: [{ from, id: 'm', at: at(0), kind: 'say', text, refs, ...(short ? { short } : {}) }, ...(after ? [{ from: 'person', id: 'p', at: at(1), kind: 'say', text: 'OK.' }, { from: 'agent', id: 'n', at: at(1), kind: 'say', text: 'Next.' }] : [])] }), send: async () => {}, words: texts('en'), every: 0, touch: false,
         markdown: true, picture, diagram, highlight, secrets, forget, open: (f) => { opened.push(f); open(f); } });
     pages.get(t).push(handle);
     await settle(); await settle();

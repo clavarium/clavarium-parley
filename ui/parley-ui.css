@@ -193,6 +193,14 @@
 .parley .parley-mic { position: relative; }
 .parley-mic-auto { display: none; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--parley-action); box-shadow: 0 0 0 2px var(--parley-bg); }
 .parley-mic[data-auto="true"] .parley-mic-auto { display: block; }
+/* A VOICE CONVERSATION (17-12): one line above the box, "In conversation · End"; the microphone wears its colour. */
+.parley-converse { display: flex; align-items: center; gap: .4em; padding: .15em .9em .35em; font-size: .9em; color: var(--parley-dim); }
+.parley-converse[hidden] { display: none; }
+.parley-converse-on { color: var(--parley-ok); font-weight: 600; }
+.parley .parley-converse-end { min-width: 0; min-height: 0; padding: .25em .4em; border: 0; border-radius: 6px; background: none; color: var(--parley-action); font: inherit; text-decoration: underline; cursor: pointer; }
+.parley .parley-converse-end:hover { background: var(--parley-agent); }
+@media (pointer: coarse) { .parley .parley-converse-end { min-height: 36px; padding: .4em .6em; } }
+.parley .parley-mic[data-converse="on"]:not([aria-pressed="true"]) { color: var(--parley-ok); box-shadow: inset 0 0 0 2px var(--parley-ok); }
 /* The box and, on its frame, what the microphone does: over the page, taking
    no room, so that nothing moves when dictation starts, changes or stops. */
 /* Its one line of text on the line of the buttons: the box is their height, and grows upward from there. */
@@ -292,6 +300,8 @@
 .parley .parley-unfold::after { content: " \25BE"; }
 .parley .parley-unfold[aria-expanded="true"]::after { content: " \25B4"; }
 .parley .parley-unfold:hover { color: var(--parley-text); text-decoration: underline; text-underline-offset: 3px; }
+/* On touch (16-12): a full fingertip, the width of the bubble. */
+@media (pointer: coarse) { .parley .parley-unfold { min-height: 44px; align-self: stretch; text-align: left; } }
 .parley-md + .parley-md { margin-top: .5em; }
 /* Badges: a word with its meaning, in its colour, readable in both themes. */
 .parley-badge { display: inline-block; padding: 0 .5em; border-radius: 999px; font-size: .8em; font-weight: 600; line-height: 1.5; vertical-align: .05em; border: 1px solid currentColor; white-space: nowrap; }
@@ -306,21 +316,10 @@
 .parley-secret-forget { all: unset; cursor: pointer; display: inline-grid; place-items: center; width: 1.35em; height: 1.35em; border-radius: 5px; color: var(--parley-dim); line-height: 1; }
 .parley-secret-forget:hover, .parley-secret-forget:focus-visible { background: color-mix(in srgb, var(--parley-caution) 22%, transparent); color: var(--parley-caution); outline: none; }
 .parley-secret-forget .parley-sign { width: .95em; height: .95em; }
-/* #87: the slow "folding soon" countdown bar under a message on its way out. */
-/* #115: the countdown bar has the shape and the place of the button the message folds into
-   ("See the detail"): a pill under the text, so the fold reads as one gesture; its fill clear. */
+/* A pill (#115; once also #87's "folding soon" countdown, gone 16-12: nothing folds under the reader's eyes). */
 .parley-fold { position: relative; overflow: hidden; display: inline-flex; align-items: center; min-height: 2.6em; min-width: 14em; margin-top: .45em; padding: 0 1.1em;
   border: 1px solid var(--parley-line); border-radius: 999px; background: var(--parley-agent); color: var(--parley-text); font: 600 .95em inherit; text-align: left; cursor: pointer; }
 .parley-fold:hover, .parley-fold:focus-visible { color: var(--parley-text); border-color: var(--parley-action); outline: none; }
-.parley-fold-fill { position: absolute; inset: 0; width: 0; background: color-mix(in srgb, var(--parley-action) 32%, transparent); border-right: 2px solid var(--parley-action); animation-name: parley-fold-count; animation-timing-function: linear; animation-fill-mode: forwards; }
-.parley-fold-label { position: relative; }
-/* As the message slides shut (its max-height eased in JS), the bar fades with it. */
-.parley-fold.parley-fold-going { opacity: 0; transition: opacity .3s ease; pointer-events: none; }
-/* #183: the bar comes in softly, it does not pop up. */
-.parley-fold.parley-fold-new { animation: parley-fold-in .4s ease both; }
-@keyframes parley-fold-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
-@keyframes parley-fold-count { from { width: 0; } to { width: 100%; } }
-@media (prefers-reduced-motion: reduce) { .parley-fold-fill { animation: none; width: 100%; } }
 /* The alerts of GitHub, as boxes. */
 .parley-callout { --parley-c: var(--parley-note); border-left: 4px solid var(--parley-c); border-radius: 6px; padding: .5em .8em; background: color-mix(in srgb, var(--parley-c) 9%, transparent); }
 .parley-callout[data-kind="tip"] { --parley-c: var(--parley-tip); }
@@ -1066,8 +1065,16 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
   background: transparent; color: var(--parley-dim, #5a5f69); cursor: pointer; }
 .parley-request button:disabled, .parley-requests button:disabled { opacity: .5; cursor: default; }
 .parley-request button:focus-visible, .parley-requests button:focus-visible, .parley-request-sheet button:focus-visible { outline: 2px solid var(--parley-action, #0b53c0); outline-offset: 2px; }
-.parley-request .parley-request-yes, .parley-requests .parley-request-yes, .parley-request-sheet .parley-request-yes { border-color: var(--parley-ask, #8a5d00); color: var(--parley-ask, #8a5d00); }
-.parley-request[data-irreversible="true"] .parley-request-yes, .parley-request-sheet[data-irreversible="true"] .parley-request-yes, .parley-request[data-kind="lease"] .parley-request-yes, .parley-request-sheet[data-kind="lease"] .parley-request-yes { border-color: var(--parley-risk, #a3581a); color: var(--parley-risk, #a3581a); }
+/* CLEAR FOR ALL (16-12): the band that says who asks (text, not colour alone); Yes filled, No outlined; what No does, in grey. */
+.parley-request-band { display: flex; align-items: center; gap: .5em; margin: 0; padding: .45em .8em; border-radius: 0 9px 0 0; background: color-mix(in srgb, var(--parley-ask, #8a5d00) 13%, transparent); color: var(--parley-text, #16181d); font-size: .9em; font-weight: 600; }
+.parley-request-band .parley-sign { flex: none; width: 1.1em; height: 1.1em; color: var(--parley-ask, #8a5d00); }
+.parley-request[data-irreversible="true"] .parley-request-band, .parley-request[data-kind="lease"] .parley-request-band, .parley-request-sheet[data-irreversible="true"] .parley-request-band, .parley-request-sheet[data-kind="lease"] .parley-request-band { background: color-mix(in srgb, var(--parley-risk, #a3581a) 13%, transparent); }
+.parley-request[data-irreversible="true"] .parley-request-band .parley-sign, .parley-request[data-kind="lease"] .parley-request-band .parley-sign, .parley-request-sheet[data-irreversible="true"] .parley-request-band .parley-sign, .parley-request-sheet[data-kind="lease"] .parley-request-band .parley-sign { color: var(--parley-risk, #a3581a); }
+.parley-request-sheet .parley-request-band { border-radius: 8px; }
+.parley-request .parley-request-yes, .parley-requests .parley-request-yes, .parley-request-sheet .parley-request-yes { background: var(--parley-ask, #8a5d00); border-color: var(--parley-ask, #8a5d00); color: var(--parley-bg, #fff); }
+.parley-request[data-irreversible="true"] .parley-request-yes, .parley-request-sheet[data-irreversible="true"] .parley-request-yes, .parley-request[data-kind="lease"] .parley-request-yes, .parley-request-sheet[data-kind="lease"] .parley-request-yes { background: var(--parley-risk, #a3581a); border-color: var(--parley-risk, #a3581a); color: var(--parley-bg, #fff); }
+.parley-request .parley-request-no, .parley-requests .parley-request-no, .parley-request-sheet .parley-request-no { border-color: var(--parley-dim, #5a5f69); color: var(--parley-text, #16181d); }
+.parley-request-no-note { margin: 0; padding: 0 .8em .6em; text-align: right; font-size: .82em; color: var(--parley-dim, #5a5f69); }
 /* Its head is one button: the whole of it unfolds the card. */
 .parley-request .parley-request-head { display: flex; align-items: flex-start; gap: .65em; width: 100%; min-height: 0; padding: .65em .8em 0; border: 0; border-radius: 10px 10px 0 0; background: transparent; color: inherit; font-weight: 400; font-size: 1em; text-align: left; }
 .parley-request-icon { flex: none; width: 1.9em; height: 1.9em; border-radius: 8px; display: grid; place-items: center; background: var(--parley-agent, #f3f4f6); color: var(--parley-dim, #5a5f69); }
