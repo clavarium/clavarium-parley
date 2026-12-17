@@ -193,6 +193,14 @@
 .parley .parley-mic { position: relative; }
 .parley-mic-auto { display: none; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--parley-action); box-shadow: 0 0 0 2px var(--parley-bg); }
 .parley-mic[data-auto="true"] .parley-mic-auto { display: block; }
+/* A VOICE CONVERSATION (17-12): one line above the box, "In conversation · End"; the microphone wears its colour. */
+.parley-converse { display: flex; align-items: center; gap: .4em; padding: .15em .9em .35em; font-size: .9em; color: var(--parley-dim); }
+.parley-converse[hidden] { display: none; }
+.parley-converse-on { color: var(--parley-ok); font-weight: 600; }
+.parley .parley-converse-end { min-width: 0; min-height: 0; padding: .25em .4em; border: 0; border-radius: 6px; background: none; color: var(--parley-action); font: inherit; text-decoration: underline; cursor: pointer; }
+.parley .parley-converse-end:hover { background: var(--parley-agent); }
+@media (pointer: coarse) { .parley .parley-converse-end { min-height: 36px; padding: .4em .6em; } }
+.parley .parley-mic[data-converse="on"]:not([aria-pressed="true"]) { color: var(--parley-ok); box-shadow: inset 0 0 0 2px var(--parley-ok); }
 /* The box and, on its frame, what the microphone does: over the page, taking
    no room, so that nothing moves when dictation starts, changes or stops. */
 /* Its one line of text on the line of the buttons: the box is their height, and grows upward from there. */

@@ -219,7 +219,16 @@
  *                          `handle.readAloud = on`). On, a message dictated here is sent with `aloud: true`, and the
  *                          agent's answers that come after it are read, one after the other, until the next message.
  *   voice.speak(text)      if the application gives it: a speaker on each message of the agent reads it aloud,
- *                          and stops it. -> { stop(), done } (`done`: a promise, settled when it ends or is stopped).
+ *                          and stops it. -> { stop(), done, heard? } (`done`: a promise, settled when it ends or is
+ *                          stopped; `heard()`, if it can: the words of the part playing now, or last played).
+ *   VOICE CONVERSATION (17-12), with `voice.listen` and `voice.speak`: a long press on the microphone, or the switch
+ *                          "Voice conversation" in the dictation menu. Then: it listens (a turn ends after 2 s of quiet
+ *                          or on "your turn"), sends with `via: 'voice', aloud: true, converse: true`, reads the answer,
+ *                          and listens again. One line says it: "In conversation · End". It ends on End, the switch, a
+ *                          long press, 8 s of quiet after an answer, a turn that never stops (noise), the page hidden,
+ *                          or when send() answers `{ converse: 'ended' }` (the end words, the server's); `{ converse:
+ *                          'on' }` starts it. A tap on the microphone while it reads CUTS it: the voice stops, it listens,
+ *                          and that next message goes with `cut: { after }` (the last words heard, `heard()`).
  *   wakeEnd                the end words of a dictation the wake word started (`handle.dictate`), named in a line
  *                          under the switch ("Say “send” to send"); none: no line. Changed with `handle.wakeEnd = [...]`.
  *   handle.dictate({ endWords, silenceMs })  starts a dictation as the microphone button does, which ENDS ON ITS
@@ -308,7 +317,7 @@ export const VIEWS = Object.freeze(['simple', 'detailed']);
 /* The words this screen uses: a dictionary needs these keys. */
 export const KEYS = Object.freeze(['send', 'placeholder', 'empty', 'view', 'simple', 'detailed', 'working', 'waiting', 'done', 'no-status', 'asks', 'open', 'outside',
     'not-read', 'read', 'remind', 'reminded', 'urgent', 'urgent-told', 'steps', 'no-steps', 'files', 'no-files', 'terminal', 'not-sent', 'send-again', 'step-one', 'steps-many', 'today', 'yesterday', 'quiet', 'stopped',
-    'mic', 'mic-stop', 'auto-send', 'auto-on', 'stop-on-send', 'stop-on-send-off', 'settings', 'voice-placeholder', 'voice-calibrating', 'voice-listening', 'voice-hearing', 'voice-transcribing', 'voice-wait', 'voice-off', 'voice-not-sent', 'speak', 'speak-stop', 'read-aloud', 'read-aloud-sub', 'replies', 'replies-more', 'replies-less',
+    'mic', 'mic-stop', 'auto-send', 'auto-on', 'stop-on-send', 'stop-on-send-off', 'settings', 'voice-placeholder', 'voice-calibrating', 'voice-listening', 'voice-hearing', 'voice-transcribing', 'voice-wait', 'voice-off', 'voice-not-sent', 'speak', 'speak-stop', 'read-aloud', 'read-aloud-sub', 'converse', 'converse-sub', 'converse-on', 'converse-end', 'converse-turn', 'converse-noise', 'converse-mic', 'replies', 'replies-more', 'replies-less',
     'recommended', 'recommended-value', 'recommended-order', 'suggestion', 'suggest-take',
     'attach', 'remove-file', 'sending-files', 'attach-where', 'draw-open', 'draw-again', 'drawn-from', 'draw-marked', 'draw-colour', 'draw-undo', 'draw-clear', 'draw-cancel', 'draw-done', 'draw-note', 'draw-hint',
     'copy', 'copied', 'copy-md', 'copy-rich', 'see-details', 'see-more', 'see-less', 'note', 'tip', 'important', 'warning', 'caution', 'badge-ok', 'badge-todo', 'badge-blocked', 'badge-warn',
@@ -376,6 +385,19 @@ export const AUTO_SEND_MS = 3000;
 /* The silences the person may choose instead (the small menu, under "send when I stop"). 04-11, a speech
    specialist's advice: composing a message, thinking pauses last 2 to 4 s; 1 s is a conversation's. */
 export const AUTO_SEND_CHOICES = [2000, 3000, 5000, 8000];
+/* VOICE CONVERSATION (17-12), the voice box's rules: a turn ends after this long a quiet (the box: 2.5 s; here one does
+   not dictate a long message); nobody speaking this long after an answer ends it; a turn this long is the room (a TV). */
+export const CONVERSE_SILENCE_MS = 2000;
+export const CONVERSE_START_MS = 8000;
+export const CONVERSE_LONGEST_MS = 60_000;
+/* After the answer is read: this long before it listens again (another message may follow); while its tool still acts,
+   it waits, up to CONVERSE_WAIT_MS from the start. A beat older than CONVERSE_BUSY_MS is not "acting". */
+export const CONVERSE_AGAIN_MS = 1000;
+export const CONVERSE_WAIT_MS = 120_000;
+export const CONVERSE_BUSY_MS = 30_000;
+export const LONG_PRESS_MS = 500;
+/* The words a cut answer stopped after, as the agent is told (cut: { after }). */
+export const CUT_AFTER_MAX = 300;
 /* A dictation that ends on its own (handle.dictate: a wake word started it): sent after this long a quiet at most. */
 export const END_SILENCE_MS = 4000;
 /* How long a line about a dictation not sent stays (typing in the box takes it away sooner). */
@@ -390,7 +412,8 @@ export const NOTE_MS = 20_000;
 const foldWord = (w) => String(w ?? '').normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[\p{P}\p{S}]+/gu, '');
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 export function endWordsOf(list) {
-    const all = (Array.isArray(list) ? list : String(list ?? '').split(/[,，、;]/u)).map((w) => String(w ?? '').trim().split(/\s+/u).map(foldWord).filter(Boolean)).filter((w) => w.length > 0);
+    /* Given again as it gives them (a phrase already split, as startDictation keeps them): the same phrase, not one glued word. */
+    const all = (Array.isArray(list) ? list : String(list ?? '').split(/[,，、;]/u)).map((w) => (Array.isArray(w) ? w.join(' ') : String(w ?? '')).trim().split(/\s+/u).map(foldWord).filter(Boolean)).filter((w) => w.length > 0);
     /* The longest first: "Mésange envoie" before "envoie". */
     return all.sort((a, b) => b.length - a.length);
 }
@@ -3583,6 +3606,9 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     /* "Read answers aloud" (16-12): the application's own switch too, kept by it; shown where it can speak. */
     const readButton = Switch({ label: said(words, 'read-aloud'), sub: said(words, 'read-aloud-sub'), cls: 'parley-read-aloud' });
     if (typeof onReadAloud === 'function') dictation.append(readButton);
+    /* "Voice conversation" (17-12): not a setting, a moment -- on until it ends; shown where it can listen and speak. */
+    const converseButton = Switch({ label: said(words, 'converse'), sub: said(words, 'converse-sub'), cls: 'parley-converse-switch' });
+    dictation.append(converseButton);
     const searchButton = el('button', 'parley-search-open'); searchButton.type = 'button'; searchButton.append(sign('search'), el('span', '', said(words, 'search')));
     /* Every picture and file of the thread, as a gallery. */
     const mediaButton = el('button', 'parley-media-open'); mediaButton.type = 'button'; mediaButton.append(icon('images', 'parley-sign'), el('span', '', said(words, 'media')));
@@ -3848,7 +3874,11 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     /* THE REPLY THE AGENT SUGGESTS (#198), while their box is empty: one click, one touch or Tab makes it theirs. */
     const suggestRow = el('button', 'parley-suggest'); suggestRow.type = 'button'; suggestRow.hidden = true;
     let suggestion = '';
-    composer.append(quickRow, replyRow, suggestRow, form, countEl, problem);
+    /* In a voice conversation (17-12): one line, "In conversation · End", and nothing more. */
+    const converseRow = el('div', 'parley-converse'); converseRow.hidden = true; converseRow.setAttribute('role', 'status');
+    const converseEnd = el('button', 'parley-converse-end', said(words, 'converse-end')); converseEnd.type = 'button';
+    converseRow.append(el('span', 'parley-converse-on', said(words, 'converse-on')), el('span', 'parley-converse-dot', '·'), converseEnd);
+    composer.append(quickRow, replyRow, suggestRow, converseRow, form, countEl, problem);
     const reacting = reactionPicker();
     const shelf = mediaShelf();
     root.replaceChildren(zoom.box, drawer.box, shelf.box, reacting.box, dropZone, top, finder, main, panelBox, composer);
@@ -3866,7 +3896,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         if (answers && !given.about) { const asked = latest?.messages?.find((m) => m.id === answers && m.from === 'agent'); const zone = asked?.kind === 'ask' ? askedZone(asked.text) : null; if (zone) given = { ...given, about: zone }; }
         const more = { ...(via ? { via } : {}), ...given };
         const extra = Object.keys(more).length > 0;
-        try { await send(text, answers, ...(files?.length || extra ? [files?.length ? files : undefined] : []), ...(extra ? [more] : [])); await refresh(); return true; } catch (error) { problem.textContent = said(words, 'not-sent', { error: String(error?.message ?? error) }); problem.hidden = false; return false; }
+        try { const answer = await send(text, answers, ...(files?.length || extra ? [files?.length ? files : undefined] : []), ...(extra ? [more] : [])); conversed(answer); await refresh(); return true; } catch (error) { problem.textContent = said(words, 'not-sent', { error: String(error?.message ?? error) }); problem.hidden = false; return false; }
     };
     const fileButton = (file) => (file.open === null || !open ? null : button(said(words, 'open'), 'parley-open', () => open(file)));
     const time = (text, when) => { const t = el('time', 'parley-time', text); if (when) t.title = when; return t; };
@@ -5405,10 +5435,14 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         sendings.add(x);
         thread.append(row);
         sticky = true; awayCount = 0; paintJump(); bottom(); requestAnimationFrame(() => { if (sendings.has(x)) bottom(); });
-        /* Dictated with "read answers aloud" on: the agent is told, and what it answers next is read (a typed one ends that). */
-        const aloud = via === 'voice' && readOn && typeof voice?.speak === 'function';
-        aloudWatch = aloud ? new Set(agentIds()) : null;
-        const ok = await say(text, answers, undefined, via, { ...(about ?? {}), ...(aloud ? { aloud: true } : {}) });   /* it read the thread again: the message is in it, most often */
+        /* Dictated with "read answers aloud" on: the agent is told, and what it answers next is read (a typed one ends that).
+           In a voice conversation, its answer is read even to a typed message; the agent is told it talks only when dictated. */
+        const speaks = typeof voice?.speak === 'function';
+        const aloud = via === 'voice' && speaks && (readOn || Boolean(conv));
+        aloudWatch = aloud || (conv && speaks) ? new Set(agentIds()) : null;
+        const talk = conv && via === 'voice' ? { converse: true, ...(conv.cut ? { cut: conv.cut } : {}) } : {};
+        if (conv) { conv.cut = null; conv.since = Date.now(); }
+        const ok = await say(text, answers, undefined, via, { ...(about ?? {}), ...(aloud ? { aloud: true } : {}), ...talk });   /* it read the thread again: the message is in it, most often */
         if (!sendings.has(x)) return ok;
         /* Sent, and the thread read since does not show it (an application that keeps it elsewhere): it goes, as before.
            That look failed: the next one that does not fail takes it away, if the thread has not shown it by then. */
@@ -5511,13 +5545,15 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         let given = null;
         try { given = voice?.speak?.(String(text ?? '')) ?? null; } catch { given = null; }
         if (!given) { paintSpeakers(); return; }
-        const mine = { id, stop: () => given.stop?.() };
+        const mine = { id, stop: () => given.stop?.(), heard: () => { try { return String(given.heard?.() ?? ''); } catch { return ''; } } };
         reading = mine; paintSpeakers();
+        /* A conversation listening while nothing was said yet: the page would hear itself -- it listens again after. */
+        if (conv && stopping && !ending?.spoke) quiet();
         Promise.resolve(given.done).catch(() => {}).then(() => {
             if (reading !== mine) return;
             reading = null; paintSpeakers();
             const next = aloudQueue.shift();
-            if (next) readNow(next.id, next.text);
+            if (next) readNow(next.id, next.text); else turnAgain();
         });
     };
     const stopReading = () => { aloudQueue.length = 0; const was = reading; reading = null; try { was?.stop(); } catch { /* as above */ } paintSpeakers(); };
@@ -5557,6 +5593,8 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     /* The end of a dictation that ends on its own: what is in the box goes, and the microphone stops. */
     const finish = () => {
         const e = ending; ending = null; disarm(); clearTimeout(longest);
+        /* A conversation's turn with nothing said (8 s after an answer): the conversation ends there, in silence. */
+        if (e?.converse && !box.value.trim()) { quiet(); giveBack(e.draft); converse(false); stayIn(); return; }
         if (!e?.check) { const sent = sendBox(); quiet(); stayIn(); if (e?.draft) void sent.then(() => giveBack(e.draft)); return; }
         quiet(); stayIn();
         void settleChecked(e);
@@ -5596,6 +5634,9 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         mic.title = auto ? `${label} - ${said(words, 'auto-on')}` : label; mic.setAttribute('aria-label', mic.title);
         autoButton.set(auto); stopButton.set(stopOnSend); wakeButton.set(wakeOn); readButton.set(readOn);
         readButton.hidden = typeof voice?.speak !== 'function';
+        converseButton.set(Boolean(conv)); converseButton.hidden = !canConverse();
+        converseRow.hidden = !conv; form.dataset.converse = mic.dataset.converse = conv ? 'on' : '';
+        if (conv && !on) { mic.title = said(words, 'converse-mic'); mic.setAttribute('aria-label', mic.title); }
         field.dataset.voice = form.dataset.voice = on ? hearing || 'listening' : '';
         paintGo(); paintSuggest();
         box.placeholder = said(words, on ? 'voice-placeholder' : 'placeholder');
@@ -5655,9 +5696,25 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
     mic.addEventListener('click', () => {
         /* Speaking on a touch screen: the keyboard goes away, and stays away. */
         if (touching && document.activeElement === box) box.blur();
+        /* The click that ends a long press: the press did it. */
+        if (pressedLong) { pressedLong = false; return; }
+        if (conv) { tapInConversation(); stayIn(); return; }
         if (stopping) { quiet(); stayIn(); return; }
         void startDictation(null);
     });
+    /* A LONG PRESS on the microphone (17-12): the voice conversation, on or off.
+       tap-ok: the press only starts a timer; held LONG_PRESS_MS it acts, any release or slide before it cancels. */
+    let pressTimer; let pressedLong = false;
+    const unpress = () => { clearTimeout(pressTimer); pressTimer = undefined; };
+    mic.addEventListener('pointerdown', (event) => {
+        if (event.button !== undefined && event.button !== 0) return;
+        pressedLong = false; unpress();
+        if (!canConverse()) return;
+        pressTimer = setTimeout(() => { pressTimer = undefined; pressedLong = true; converse(!conv); }, LONG_PRESS_MS);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) mic.addEventListener(type, unpress);
+    /* A touch screen's own menu on a long press: not on this button. */
+    mic.addEventListener('contextmenu', (event) => { if (canConverse()) event.preventDefault(); });
     /* `ends`: null (by hand), or { endWords, silenceMs } for one that ends on its own. True once listening. */
     const startDictation = async (ends) => {
         if (starting || !voice || stopping) return false;
@@ -5672,9 +5729,10 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
             if (ends) {
                 const silenceMs = Number(ends.silenceMs) > 0 ? Number(ends.silenceMs) : END_SILENCE_MS;
                 ending = { endWords: endWordsOf(ends.endWords ?? []), silenceMs, startMs: Number(ends.startMs) > 0 ? Number(ends.startMs) : silenceMs,
-                    check: typeof ends.check === 'function' ? ends.check : null, draft: box.value.trim() ? box.value : '', spoke: false };
+                    check: typeof ends.check === 'function' ? ends.check : null, draft: box.value.trim() ? box.value : '', spoke: false, converse: ends.converse === true };
                 if (ending.draft) { box.value = ''; grow(); }
-                if (Number(ends.maxMs) > 0) longest = setTimeout(() => { if (ending) finish(); }, Number(ends.maxMs));
+                /* A conversation's turn that never stops is the room (a TV), not talk: nothing sent, the conversation ends. */
+                if (Number(ends.maxMs) > 0) longest = setTimeout(() => { if (!ending) return; if (ending.converse) { quiet(); converse(false); holdNote(said(words, 'converse-noise')); return; } finish(); }, Number(ends.maxMs));
                 arm();
             }
         } catch {
@@ -5687,6 +5745,70 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         stayIn();
         return Boolean(stopping);
     };
+    /* ---- VOICE CONVERSATION (17-12): listen, send, read the answer, listen again; the same words as a voice box's. ---- */
+    let conv = null;
+    const canConverse = () => Boolean(voice?.listen) && typeof voice?.speak === 'function';
+    const turnWords = () => String(said(words, 'converse-turn') ?? '').split('|').map((w) => w.trim()).filter(Boolean);
+    /* Its tool says it still acts (a beat of the last half-minute): another message may come -- not yet its turn to listen. */
+    const agentActs = () => { const beat = latest?.pulse?.busy === true ? stamp(latest.pulse.at) : null; return beat !== null && Date.now() - beat < CONVERSE_BUSY_MS; };
+    const listenTurn = async () => {
+        if (!conv || stopping || starting || reading) return;
+        clearTimeout(conv.timer);
+        const started = await startDictation({ endWords: turnWords(), silenceMs: CONVERSE_SILENCE_MS, startMs: CONVERSE_START_MS, maxMs: CONVERSE_LONGEST_MS, converse: true });
+        if (!started && conv && !stopping) converse(false);
+    };
+    /* Read to its end, nothing more waiting: its turn to listen, once the agent has answered and stopped. */
+    const turnAgain = () => {
+        if (!conv) return;
+        clearTimeout(conv.timer);
+        conv.timer = setTimeout(() => {
+            if (!conv || reading || stopping) return;
+            if (agentActs() && Date.now() - conv.since < CONVERSE_WAIT_MS) { turnAgain(); return; }
+            void listenTurn();
+        }, CONVERSE_AGAIN_MS);
+    };
+    /* `on`: started (a press, the switch, or the server's « on discute »); `listen`: at once (by hand), or after the answer. */
+    const converse = (on, { listen = true, keepReading = false } = {}) => {
+        if (on === Boolean(conv)) return;
+        if (on) {
+            if (!canConverse()) return;
+            conv = { cut: null, timer: undefined, since: Date.now() };
+            /* What the agent says from now on is read (a reminder, an answer to a typed message too). */
+            aloudWatch ??= new Set(agentIds());
+            paintVoice();
+            /* Started by the server's words: the answer to come is read, then it listens. */
+            if (listen) void listenTurn();
+            return;
+        }
+        const was = conv; conv = null; clearTimeout(was?.timer);
+        if (!keepReading) { aloudWatch = null; stopReading(); }
+        if (stopping) quiet();
+        paintVoice();
+    };
+    /* What the server said of the message sent: its end words ended the conversation, or its start words started it. */
+    const conversed = (answer) => {
+        const c = answer && typeof answer === 'object' ? answer.converse : undefined;
+        if (c === 'ended' && conv) converse(false, { keepReading: true });
+        else if (c === 'on' && !conv) converse(true, { listen: false });
+    };
+    /* A tap in a conversation: while it reads, CUT -- the voice stops, it listens, the next message says where it was cut;
+       while it listens, the turn goes now; while it waits, it listens now. */
+    const tapInConversation = () => {
+        if (reading) {
+            const after = reading.heard().replace(/\s+/g, ' ').trim().slice(0, CUT_AFTER_MAX);
+            stopReading();
+            conv.cut = { after };
+            void listenTurn();
+            return;
+        }
+        if (stopping) { if (ending?.converse && box.value.trim()) finish(); else { quiet(); converse(false); } return; }
+        void listenTurn();
+    };
+    converseButton.addEventListener('click', () => { converse(!conv); stayIn(); });
+    converseEnd.addEventListener('click', () => { converse(false); stayIn(); });
+    /* The page hidden or locked: never left listening on its own. */
+    const hidden = () => { if (document.hidden && conv) converse(false); };
+    document.addEventListener('visibilitychange', hidden);
     stopButton.addEventListener('click', () => {
         stopOnSend = !stopOnSend;
         if (onStopOnSend) { try { onStopOnSend(stopOnSend); } catch { /* the application's business */ } } else { try { if (stopOnSend) localStorage.removeItem('parley-stop-on-send'); else localStorage.setItem('parley-stop-on-send', 'off'); } catch { /* a private window */ } }
@@ -5831,6 +5953,8 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         get readAloud() { return readOn; }, set readAloud(v) { readOn = Boolean(v); if (!readOn) { aloudWatch = null; aloudQueue.length = 0; } paintVoice(); },
         /* Stops what is read aloud now, and what waited its turn. */
         stopReading,
+        /* The voice conversation (17-12): on or off, as a long press does. */
+        get conversing() { return Boolean(conv); }, set conversing(v) { converse(Boolean(v)); },
         get wakeEnd() { return wakeEnd; }, set wakeEnd(list) { paintWakeEnd(list); },
         /* A dictation that ends on its own (see the head of this file); false when it could not start. */
         dictate: (ends = {}) => startDictation({ endWords: ends.endWords ?? [], silenceMs: ends.silenceMs, startMs: ends.startMs, maxMs: ends.maxMs, check: ends.check }),
@@ -5848,6 +5972,6 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
         get layers() { return steps.open; },
         /* The person comes back to the chat (an application that keeps it drawn meanwhile): what is old and long folds now. */
         back() { visitOpen.clear(); repaint(); },
-        destroy() { untaps(); steps.destroy(); gone = true; stopReading(); for (const x of sendings) clearTimeout(x.wait); quiet(); letGo([]); for (const u of urls) try { URL.revokeObjectURL(u); } catch { /* gone */ } document.removeEventListener('pointerdown', away); document.removeEventListener('pointerdown', awayFromSheet); clearTimeout(hush); if (timer) clearInterval(timer); clearTimeout(hiding); watch?.disconnect(); settle?.disconnect(); watchQuick?.disconnect(); seeing?.disconnect(); root.replaceChildren(); root.classList.remove('parley'); delete root.dataset.view; delete root.dataset.panel; },
+        destroy() { untaps(); steps.destroy(); gone = true; converse(false); unpress(); document.removeEventListener('visibilitychange', hidden); stopReading(); for (const x of sendings) clearTimeout(x.wait); quiet(); letGo([]); for (const u of urls) try { URL.revokeObjectURL(u); } catch { /* gone */ } document.removeEventListener('pointerdown', away); document.removeEventListener('pointerdown', awayFromSheet); clearTimeout(hush); if (timer) clearInterval(timer); clearTimeout(hiding); watch?.disconnect(); settle?.disconnect(); watchQuick?.disconnect(); seeing?.disconnect(); root.replaceChildren(); root.classList.remove('parley'); delete root.dataset.view; delete root.dataset.panel; },
     };
 }

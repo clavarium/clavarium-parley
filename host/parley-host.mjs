@@ -68,6 +68,8 @@ export const STATES = ['working', 'waiting', 'done'];
 export const FILES_MAX = 10;
 /* What the person wrote about one file they attached. */
 export const NOTE_MAX = 500;
+/* The words a cut answer stopped after (17-12), as kept for the agent. */
+export const CUT_AFTER_MAX = 300;
 /* Files the agent shows at once, as one gallery. */
 export const SHOW_MAX = 12;
 /* THE REACTIONS a person may put on a message of the agent, by default: an
@@ -1452,7 +1454,7 @@ export class Parley {
         return lines;
     }
 
-    say(text, answers, files = [], { via, picked, replies, about, by, room, aloud, writer } = {}) {
+    say(text, answers, files = [], { via, picked, replies, about, by, room, aloud, writer, converse, cut } = {}) {
         const given = Array.isArray(files) ? files : [];
         if (given.length > FILES_MAX) throw new RangeError(`${FILES_MAX} files at most in one message.`);
         const attached = given.map((f) => ({ path: oneLine(f?.path, 1000), name: oneLine(f?.name, 200), size: Number.isInteger(f?.size) && f.size >= 0 ? f.size : undefined, note: oneLine(f?.note, NOTE_MAX) }));
@@ -1496,6 +1498,10 @@ export class Parley {
         if (via === 'voice') entry.via = 'voice';
         /* Dictated, and its answer read aloud on the device that sent it (16-12): the agent is told to answer for the ear. */
         if (via === 'voice' && aloud === true) entry.aloud = true;
+        /* In a voice conversation (17-12): a page's, read aloud -- the agent keeps it short and hands the turn back. */
+        if (via === 'voice' && aloud === true && converse === true) entry.converse = true;
+        /* Said after cutting the agent's answer short (17-12, a page or a voice box): where it was cut, to answer that first. */
+        if (via === 'voice' && cut && typeof cut === 'object') entry.cut = { after: oneLine(cut.after, CUT_AFTER_MAX) };
         /* Said by another speaker of the person's side (a voice box, #215): its name, its id. */
         if (byOf(by)) entry.by = byOf(by);
         /* Who typed it (16-12): for the screen alone. */
