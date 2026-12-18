@@ -43,6 +43,7 @@ test('a mail: link in a message of the agent is a chip: its icon, its label cut,
     assert.equal(chips.length, 2);
     assert.equal(chips[0].tagName, 'BUTTON');
     assert.equal(chips[0].dataset.scheme, 'mail');
+    assert.equal(chips[1].dataset.ref, 'mail:work/q%40example.org', 'its ref, for the application to dress it');
     assert.equal(chips[0].querySelector('.parley-refchip-text').textContent, 'Re: Leak in the bathroom');
     assert.equal(chips[0].querySelector('.parley-refchip-note').textContent, '· Plumber');
     assert.ok(chips[0].querySelector('svg'), 'its icon');
