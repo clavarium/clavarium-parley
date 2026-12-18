@@ -695,7 +695,8 @@ function refChip(found, label, note = '', words = {}) {
     const b = el(found ? 'button' : 'span', 'parley-refchip');
     const whole = note ? `${label} · ${note}` : label;
     if (found) {
-        b.type = 'button'; b.dataset.scheme = found.scheme;
+        /* Its ref too (18-12): an application may dress its own kind of chip (Clavarium's lists: a card, how many cards). */
+        b.type = 'button'; b.dataset.scheme = found.scheme; b.dataset.ref = found.ref;
         b.addEventListener('click', (event) => { event?.stopPropagation?.(); try { found.open(found.ref, whole); } catch { /* the application's business */ } });
     } else b.dataset.off = 'true';
     b.append(icon(found?.icon ?? 'link', 'parley-sign'), el('span', 'parley-refchip-text', label));
