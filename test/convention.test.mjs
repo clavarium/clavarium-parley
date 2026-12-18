@@ -169,6 +169,33 @@ test('lists as commas or the option again; --name=value; --dir=FOLDER', (t) => {
     assert.equal(posted(dir).at(-1).text, 'From afar.');
 });
 
+test('--quiet: a tell of a routine check that found nothing, kept quiet on the message; refused elsewhere, aloud or in a room (18-12)', async (t) => {
+    const dir = folder(t);
+    new Parley(join(dir, '.parley')).setSpeakers([{ id: 'box-1', name: 'Kitchen' }]);
+    const cmd = (...args) => run(args, { cwd: dir, env: {}, stdin: () => '' });
+    assert.equal(cmd('tell', '--quiet', 'Checked the mail: nothing new.').code, 0);
+    assert.equal(cmd('tell', 'Loud.').code, 0);
+    assert.deepEqual(posted(dir).map((m) => m.quiet ?? false), [true, false]);
+    const kept = new Parley(join(dir, '.parley')).read({ last: 10 }).messages.filter((m) => m.from === 'agent');
+    assert.deepEqual(kept.map((m) => m.quiet ?? false), [true, false], 'the host keeps it');
+    for (const args of [['ask', '--quiet', 'Q?', 'A', 'B'], ['status', 'done', '--quiet'], ['show', '--quiet', 'a.png'], ['tell', '--quiet', '--to', 'box-1', 'x'], ['tell', '--quiet', '--room', 'r1', 'x']]) {
+        const r = cmd(...args);
+        assert.equal(r.code, 1, args.join(' '));
+        assert.match(r.err, /^Not done: .*quiet/, args.join(' '));
+    }
+    assert.equal(posted(dir).length, 2, 'nothing more posted');
+    assert.ok(GUIDE.includes('--quiet') && helpOf('tell').includes('--quiet'));
+    const input = new PassThrough(); const output = new PassThrough();
+    serve(join(dir, '.parley'), { input, output });
+    const replies = [];
+    output.on('data', (d) => replies.push(...String(d).trim().split('\n').map((l) => JSON.parse(l))));
+    input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'tell', arguments: { text: 'Nothing new.', quiet: true } } })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'status', arguments: { state: 'done', quiet: true } } })}\n`);
+    for (let i = 0; i < 50 && replies.length < 2; i += 1) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(posted(dir).at(-1).quiet, true);
+    assert.equal(replies.find((r) => r.id === 2).result.isError, true);
+});
+
 test('MCP: the command\'s names are taken too (pickMany, recommend)', async (t) => {
     const dir = folder(t);
     const input = new PassThrough(); const output = new PassThrough();

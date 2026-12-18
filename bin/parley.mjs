@@ -32,6 +32,7 @@ export const GUIDE = `How to work with the person through Parley
 
 3. Tell, don't wait to be asked:
    parley tell  -> progress and results
+   parley tell --quiet -> only a routine check that found nothing for them
    parley ask   -> a decision (give the choices)
                    which items to do: --pick-many, they tick several
                    an open question: no choices
@@ -264,6 +265,8 @@ export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () =
             return { code: 0, out: '', err: '' };
         } catch { return { code: 1, out: '', err: '' }; }
     }
+    /* Quiet (18-12): a tell alone -- said so, not "does not know". */
+    if (verb !== 'tell' && before.some((w) => w === '--quiet' || w.startsWith('--quiet='))) return { code: 1, out: '', err: `Not done: --quiet is for tell alone (a routine check that found nothing for them). ${usage(verb)}\n` };
     let opts, plain;
     try { ({ opts, plain } = words(verb, rest)); } catch (error) { return refused(verb, error.message); }
     const to = idsOf(opts['--to']);
@@ -290,7 +293,7 @@ export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () =
             said = verbs.read(how);
             if (!/^(No new message|Nothing was written yet)/.test(said)) said = `${said}\n${REMINDER}`;
         }
-        else if (verb === 'tell') said = verbs.tell(text(plain.join(' ')), { short, suggest, to, room, re, forward: opts['--forward'] });
+        else if (verb === 'tell') said = verbs.tell(text(plain.join(' ')), { short, suggest, to, room, re, forward: opts['--forward'], quiet: opts['--quiet'] === true });
         else if (verb === 'ask') {
             const many = opts['--pick-many'] === true;
             const recommend = opts['--recommend'] ?? [];

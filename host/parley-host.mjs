@@ -731,6 +731,8 @@ export class Parley {
         /* A member of one of its rooms named in its words (@{id}): by its name of the moment (06-11: the id showed). */
         const entry = { from: 'agent', id: String(m.id ?? ''), at: String(m.at ?? ''), kind, text: this.#named(clean(m.text)), choices: kind === 'ask' && Array.isArray(m.choices) ? m.choices.slice(0, 8).map((x) => oneLine(x, 200)).filter(Boolean) : [] };
         if ((kind === 'say' || kind === 'ask') && typeof m.short === 'string' && oneLine(m.short, SHORT_KEPT)) entry.short = oneLine(m.short, SHORT_KEPT);
+        /* Quiet (18-12): a routine check that found nothing -- shown, but the application does not lift it in its list. */
+        if (kind === 'say' && m.quiet === true) entry.quiet = true;
         /* Several of its choices may be ticked, sent together. */
         if (kind === 'ask' && m.many === true && entry.choices.length > 1) entry.many = true;
         /* What it recommends among its choices, and the reply it would give in their place (#198). */

@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.17.124-next.1';
+export const VERSION = '0.17.124-next.2';
 /* A message may be long: the screen folds it, and shows its short version first. */
 export const TEXT_MAX = 16000;
 /* Its short version: a title of one or two lines. */
@@ -460,7 +460,10 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
     };
     return {
         standing,
-        tell(text, { short, suggest, to, room, re, forward } = {}) {
+        tell(text, { short, suggest, to, room, re, forward, quiet } = {}) {
+            /* Quiet (18-12): a routine check that found nothing; in their own thread only, never aloud nor in a room. */
+            if (quiet === true && (room !== undefined && room !== null && room !== '')) throw new Error('quiet is for your own thread, not a room');
+            if (quiet === true && (Array.isArray(to) ? to.length : String(to ?? '').trim())) throw new Error('quiet is for your own thread, not voice boxes (to)');
             /* Handing a room's message on, as it is (#280): its id (forward) and to whom (to: AIs of the room); no text needed. */
             const handing = typeof forward === 'string' && forward.trim() !== '';
             if (handing && (room === undefined || room === null || room === '')) throw new Error('forward is for a room: give room too');
@@ -471,7 +474,7 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             const offer = suggestOf(suggest);
             const where = roomOf(room);
             const ids = toOf(to, where);
-            post({ kind: 'say', text: body, ...brief(short), ...(offer ? { suggest: offer } : {}), ...(ids ? { to: ids } : {}), ...inRoom(where, re, forward) });
+            post({ kind: 'say', text: body, ...brief(short), ...(offer ? { suggest: offer } : {}), ...(ids ? { to: ids } : {}), ...inRoom(where, re, forward), ...(quiet === true ? { quiet: true } : {}) });
             return `Posted${where ? ` in the room ${where.name}` : ''}. ${ids ? 'It is said aloud where you sent it, and shown on their screen.' : 'They will read it on their screen.'}${asksInTell(body) ? ASK_HINT : ''}${tooLong(short)}${nudge()}`;
         },
         /* `many`: several of its choices may be ticked, sent together; a screen
@@ -739,11 +742,11 @@ export const VERBS = {
         options: { '--last': 'value', '--days': 'value', '--before': 'value', '--all': 'flag' },
     },
     tell: {
-        lines: [['parley tell [--short "title"] [--to ID,ID] [--room ID [--re MSG]] "text"', 'tell them something; --to: voice boxes that say it aloud; --room: in a room you are in']],
-        notes: ['The text from standard input: parley tell - <<\'EOF\' ... EOF.', '--to ID,ID: the ids of voice boxes (commas, or --to again); the text alone is said.', ROOM_NOTE, '--forward MSG, with --room and --to (AIs of the room): hand that room message on, as it is.', SUGGEST_NOTE],
-        parts: ['Tell the person you work for something: where you are, what you did, what you found. They read it on their own screen, not in this terminal. It does not wait for an answer.', DECIDING, NO_QUESTION_TELL, WRITING, SHORTER, RICH, CHARTS],
+        lines: [['parley tell [--short "title"] [--quiet] [--to ID,ID] [--room ID [--re MSG]] "text"', 'tell them something; --to: voice boxes that say it aloud; --room: in a room you are in']],
+        notes: ['--quiet: only for a routine check that found nothing for them (not with --to or --room).', 'The text from standard input: parley tell - <<\'EOF\' ... EOF.', '--to ID,ID: the ids of voice boxes (commas, or --to again); the text alone is said.', ROOM_NOTE, '--forward MSG, with --room and --to (AIs of the room): hand that room message on, as it is.', SUGGEST_NOTE],
+        parts: ['Tell the person you work for something: where you are, what you did, what you found. They read it on their own screen, not in this terminal. It does not wait for an answer.', 'quiet: only for a routine check that found nothing for them; it shows, but does not move this conversation up in their list.', DECIDING, NO_QUESTION_TELL, WRITING, SHORTER, RICH, CHARTS],
         examples: EXAMPLES.tell,
-        options: { '--short': 'value', '--suggest': 'value', '--to': 'list', '--room': 'value', '--re': 'value', '--forward': 'value' },
+        options: { '--short': 'value', '--suggest': 'value', '--to': 'list', '--room': 'value', '--re': 'value', '--forward': 'value', '--quiet': 'flag' },
     },
     ask: {
         lines: [
@@ -814,7 +817,7 @@ export const DIGEST = `About parley: their screen shows Markdown (lists, tables,
 Each verb has its own help: parley tell --help, parley ask --help, parley show --help; how to work with them: parley guide. (Said once.)`;
 export const TOOLS = [
     { name: 'tell', description: VERBS.tell.text,
-        inputSchema: { type: 'object', properties: { text: { type: 'string', description: 'What to tell them, in Markdown.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to answer there (a message from a room gives it); without it, your words stay in your own thread.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer (given as "its message there").' }, forward: { type: 'string', description: 'Optional, with room and to (AIs of the room): hand that room message on, as it is, to them (its id); text may then be left empty.' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: the ids of voice boxes that say it aloud (a message from one gives its id). The text alone is said: never put their names in it to address them.' }, short: { type: 'string', description: 'Optional, for a long text: its title, one or two lines.' }, suggest: { type: 'string', description: 'Optional, only when you would answer in their place: the reply you suggest, in their words and language (one to three lines). It is shown greyed in their box; one key (Tab) or one touch makes it theirs, to send or change.' } }, required: ['text'] } },
+        inputSchema: { type: 'object', properties: { text: { type: 'string', description: 'What to tell them, in Markdown.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to answer there (a message from a room gives it); without it, your words stay in your own thread.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer (given as "its message there").' }, forward: { type: 'string', description: 'Optional, with room and to (AIs of the room): hand that room message on, as it is, to them (its id); text may then be left empty.' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: the ids of voice boxes that say it aloud (a message from one gives its id). The text alone is said: never put their names in it to address them.' }, short: { type: 'string', description: 'Optional, for a long text: its title, one or two lines.' }, quiet: { type: 'boolean', description: 'Optional: true only for a routine check that found nothing for them.' }, suggest: { type: 'string', description: 'Optional, only when you would answer in their place: the reply you suggest, in their words and language (one to three lines). It is shown greyed in their box; one key (Tab) or one touch makes it theirs, to send or change.' } }, required: ['text'] } },
     { name: 'ask', description: VERBS.ask.text,
         inputSchema: { type: 'object', properties: { room: { type: 'string', description: 'Optional: the id of a room you are in, to answer there (a message from a room gives it); without it, your words stay in your own thread.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer (given as "its message there").' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: voice boxes (their ids) to ask it aloud on; the box listens after for the answer.' }, question: { type: 'string' }, choices: { type: 'array', items: { type: 'string' }, description: 'Optional: the answers they can pick from.' }, many: { type: 'boolean', description: 'Optional, with two choices or more: they may tick several, sent together; read lists those ticked.' },
             questions: { type: 'array', maxItems: GROUP_MAX, description: `Optional: 2 to ${GROUP_MAX} questions asked together, as one card, answered with one Send; read gives each answer by its id. question is then an optional introduction.`,
@@ -839,7 +842,8 @@ export function serve(dir, { input = process.stdin, output = process.stdout } = 
     const verbs = bridge(dir, { how: 'call read', back: (id) => `call read with before: "${id}"` });
     /* The command's names are taken too (pickMany for many, recommend for recommended): rule 6 of the convention. */
     const call = (name, args = {}) => {
-        if (name === 'tell') return verbs.tell(args.text, { short: args.short, suggest: args.suggest, to: args.to, room: args.room, re: args.re, forward: args.forward });
+        if (args.quiet !== undefined && name !== 'tell') throw new Error('quiet is for tell alone');
+        if (name === 'tell') return verbs.tell(args.text, { short: args.short, suggest: args.suggest, to: args.to, room: args.room, re: args.re, forward: args.forward, quiet: args.quiet === true });
         if (name === 'ask') return verbs.ask(args.question, args.choices, { to: args.to, room: args.room, re: args.re, short: args.short, many: args.many === true || args.pickMany === true, steps: args.steps === true, recommended: args.recommended ?? args.recommend, suggest: args.suggest, ...(args.input !== undefined ? { input: args.input } : {}), ...(args.questions !== undefined ? { questions: args.questions } : {}) });
         if (name === 'close') return verbs.close(args.id, args.answer);
         if (name === 'show') return verbs.show(Array.isArray(args.files) ? args.files : Array.isArray(args.paths) ? args.paths : args.path, args.note, { room: args.room, to: args.to, re: args.re });
