@@ -331,7 +331,7 @@ export const KEYS = Object.freeze(['send', 'placeholder', 'empty', 'view', 'simp
     'chart', 'chart-table', 'chart-show', 'chart-other', 'chart-total', 'earlier', 'media-earlier', 'panel', 'panel-show', 'panel-hide', 'panel-empty', 'panel-done', 'panel-not-saved',
     'request-preview', 'request-fold', 'request-see-all', 'request-see', 'request-outside', 'request-before', 'request-after', 'request-why', 'request-hold', 'request-undo',
     'request-accepted', 'request-refused', 'request-ended', 'request-irreversible', 'request-many', 'request-refuse-all', 'request-accept-all', 'request-accept-others', 'request-accept-others-one', 'request-accept-n', 'request-others',
-    'request-head', 'request-head-from', 'request-group', 'request-title', 'request-yes', 'request-yes-only', 'request-no-note',
+    'request-head', 'request-head-from', 'request-head-server', 'request-head-server-from', 'request-group', 'request-title', 'request-yes', 'request-yes-only', 'request-no-note',
     'req-quoted', 'req-a-message', 'req-a-folder', 'req-an-event', 'req-an-invitation', 'req-new-event', 'req-a-contact', 'req-a-machine', 'req-a-request', 'req-file-size', 'req-size-bytes',
     'req-size-kb', 'req-size-mb', 'req-mail-send', 'req-mail-send-to', 'req-mail-schedule', 'req-mail-schedule-to', 'req-mail-draft', 'req-mail-draft-to', 'req-mail-reply', 'req-mail-reply-on',
     'req-mail-reply-all', 'req-mail-reply-all-on', 'req-mail-forward', 'req-mail-forward-to', 'req-mail-move', 'req-mail-flag', 'req-mail-delete', 'req-keeps-none', 'req-keeps-files', 'req-leaves',
@@ -3201,6 +3201,8 @@ export function requestOf(r, { words, locale } = {}) {
         re: reOf(r.re, say),
         /* The conversation whose AI asks (16-12), by its name of the moment: named on the card outside that chat. */
         conv: typeof r.conv === 'string' ? cut(r.conv.replace(/\s+/g, ' ').trim(), 80) : '',
+        /* Who asks (#642): 'server' when the application's server proposes it itself; else its AI (''). */
+        from: r.from === 'server' ? 'server' : '',
         /* AN AUTONOMY FOR A WHILE (#455): its lines, each ticked at first, and the times it may be given. */
         lease: r.lease && typeof r.lease === 'object' && strings(r.lease.lines, 20, 200).length ? { lines: strings(r.lease.lines, 20, 200),
             minutes: [...new Set((Array.isArray(r.lease.minutes) ? r.lease.minutes : []).filter((m) => Number.isInteger(m) && m > 0 && m <= 1440))].slice(0, 6) } : null,
@@ -3274,7 +3276,9 @@ const requestYesSaid = (label, words) => {
 const requestBand = (r, ctx, words) => {
     const conv = ctx.inChat ? '' : String(ctx.conv ?? r.conv ?? '').trim();
     const band = el('p', 'parley-request-band');
-    band.append(icon('shield-check', 'parley-sign'), el('span', '', conv ? said(words, 'request-head-from', { conv: cut(conv, 80) }) : said(words, 'request-head')));
+    /* Who asks (#642): the application's server itself, on a card it proposes (`from: 'server'`), never its AI. */
+    const head = r.from === 'server' ? 'request-head-server' : 'request-head';
+    band.append(icon('shield-check', 'parley-sign'), el('span', '', conv ? said(words, `${head}-from`, { conv: cut(conv, 80) }) : said(words, head)));
     return band;
 };
 const requestIcon = (kind) => { const s = el('span', 'parley-request-icon'); s.dataset.kind = kind; s.append(icon(REQUEST_ICON[kind] ?? REQUEST_ICON.other, 'parley-sign')); return s; };

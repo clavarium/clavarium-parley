@@ -287,6 +287,8 @@
   "request-group": "Autorisation demandée : {title}",
   "request-head-from": "L'IA de « {conv} » demande votre autorisation",
   "request-head": "L'IA demande votre autorisation",
+  "request-head-server": "Le serveur propose",
+  "request-head-server-from": "Le serveur propose, pour « {conv} »",
   "copy-md": "Copier en Markdown",
   "copy-rich": "Copier",
   "req-quoted": "« {text} »",
