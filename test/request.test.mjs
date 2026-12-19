@@ -401,6 +401,12 @@ test('buttons and words of a card in French and in English; named outside its ch
         assert.equal(named.querySelector('.parley-request-band').textContent, "L'IA de « Devis Paul » demande votre autorisation");
         const byPage = requestCard(keyed('p'), { words: en, act: () => {}, conv: 'Quotes' });
         assert.equal(byPage.querySelector('.parley-request-band').textContent, 'The AI of “Quotes” asks for your permission');
+        /* The application's server proposes it itself (#642): said so, never « The AI asks ». */
+        const server = requestCard({ ...keyed('s'), from: 'server' }, { words: texts('fr'), act: () => {} });
+        assert.equal(server.querySelector('.parley-request-band').textContent, 'Le serveur propose');
+        const serverNamed = requestCard({ ...keyed('t'), from: 'server', conv: 'Devis Paul' }, { words: en, act: () => {} });
+        assert.equal(serverNamed.querySelector('.parley-request-band').textContent, 'The server proposes, for “Devis Paul”');
+        assert.equal(requestOf({ ...keyed('u'), from: 'someone' }).from, '', 'only the server, nothing else written there');
         /* Already a question: no second « ? »; decided: no band, no note. */
         const asked = requestCard({ ...mail('q'), title: 'Send it?' }, { words: en, act: () => {} });
         assert.equal(asked.querySelector('.parley-request-title').textContent, 'Send it?');
