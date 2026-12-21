@@ -2,7 +2,7 @@
 /* THE COMMAND: the verbs for any agent that can run a command. It writes
  * the same files as the MCP server, through the same code (server/).
  *
- *   parley read [--last N | --days D] [--before ID] | tell | ask | show | close | doing | status | pin | guide | --help
+ *   parley read [--last N | --days D] [--before ID] | tell | ask | asks | show | close | doing | status | pin | guide | --help
  *   parley VERB --help, parley help VERB: that verb's help, the same text as its MCP tool (server/parley-mcp.mjs, VERBS)
  *
  * Exit codes: 0 done; 1 refused (said on standard error); 2 no folder found;
@@ -12,7 +12,7 @@ import { resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { bridge, findFolder, VERSION, FOLDER, WRITING, SHORTER, GALLERY, ASKING, GROUPING, RICH, CHARTS, VERBS, EXAMPLES, DIGEST } from '../server/parley-mcp.mjs';
+import { bridge, findFolder, VERSION, FOLDER, WRITING, SHORTER, GALLERY, ASKING, GROUPING, RICH, CHARTS, VERBS, EXAMPLES, DIGEST, spanOf } from '../server/parley-mcp.mjs';
 
 /* How to work with the person, in a few lines: what an agent comes back to
    when it forgot. Its words are accepted as they are. */
@@ -42,6 +42,9 @@ export const GUIDE = `How to work with the person through Parley
    goes in a card (ask), never in a message (tell); several
    at once: one grouped card (--group).
    Never end a tell with a question.
+   What is still open: parley asks (the oldest first; --stale 24h: only those that linger; --json).
+   To nudge the person about an old card: close it (parley close ID "re-asked") and ask it again,
+   shorter; or set a reminder with docket remind.
 
 4. Anything that needs their action or decision
    goes in the short version (--short), first line.
@@ -317,6 +320,13 @@ export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () =
             const question = plain[0] === undefined ? '' : text(plain[0]);
             if (!String(question).trim()) return refused(verb, 'A question needs its text: parley ask "question" [--choice "answer" ...]');
             said = verbs.ask(question, [...plain.slice(1), ...(opts['--choice'] ?? [])], { short, many, ...(recommend.length ? { recommended: many ? recommend : recommend[0] } : {}), suggest, to, room, re });
+        }
+        else if (verb === 'asks') {
+            if (plain.length) return refused(verb, 'asks takes nothing, or --stale 24h, --json');
+            const given = opts['--stale'];
+            const stale = given === undefined ? undefined : spanOf(given);
+            if (stale === null) return refused(verb, '--stale takes a span: 90m, 24h or 3d');
+            said = verbs.asks({ stale, olderThan: given === undefined ? '' : given.trim(), json: opts['--json'] === true });
         }
         else if (verb === 'close') said = verbs.close(plain[0], text(plain.slice(1).join(' ')));
         else if (verb === 'doing') said = verbs.doing(text(plain.join(' ')), { to, room });

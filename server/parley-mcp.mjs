@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.17.128-next.1';
+export const VERSION = '0.17.128-next.2';
 /* A message may be long: the screen folds it, and shows its short version first. */
 export const TEXT_MAX = 16000;
 /* Its short version: a title of one or two lines. */
@@ -161,6 +161,11 @@ const tooLong = (short) => (plain(short ?? '', SHORT_KEPT * 2).replace(/\s+/g, '
     ? ` Your short version is long (a title of one or two lines): the screen may cut it -- shorten it.` : '');
 /* So many characters of a question's id are shown, and enough to close it. */
 export const ID_SHOWN = 8;
+/* How long a title of `asks` is, and how an age is said. */
+const TITLE_SHOWN = 80;
+const ageSaid = (m) => (m === null ? 'age unknown' : m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 2880 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`);
+/* "90m", "24h", "3d" -> milliseconds, or null. */
+export const spanOf = (text) => { const m = /^([1-9]\d{0,5})([mhd])$/.exec(String(text ?? '').trim()); return m ? Number(m[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2]] : null; };
 /* A message's id as read shows it: what a card in a binder, or a reply, can point to. */
 const shownId = (id) => (typeof id === 'string' ? id.slice(0, ID_SHOWN) : '');
 /* How many reads are remembered, with their time: the screen says when each message was read. */
@@ -278,6 +283,15 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
         const mine = own(q.lines) || (q.volumes.length > 0 && !recent(IN_NAME).lines.some((x) => x.id === m.pin) && own(allOf(OUT_NAME)));
         const target = `${mine ? 'your' : 'their'} message${m.toAt ? ` of ${plain(m.toAt, 40).slice(0, 16).replace('T', ' ')}` : ''}${m.quote ? ` "${excerpt(m.quote)}"` : ''}`;
         return m.removed === true ? `They unpinned ${target}.` : `They pinned ${target}: it stays at the top of their chat, keep it in mind.`;
+    };
+    /* The questions of the agent neither answered nor closed -- those the archive left open, and those after it. */
+    const openAsks = () => {
+        const answered = new Set(side(IN_NAME).light.map((m) => m?.answers).filter(Boolean));
+        const mySide = side(OUT_NAME);
+        const posted = mySide.light.filter(Boolean);
+        const closed = new Set(posted.filter((m) => m.kind === 'close').map((m) => m.answers));
+        const leftOpen = Array.isArray(mySide.carry?.from) ? mySide.carry.from.filter((x) => x?.open === true && x.m).map((x) => x.m) : [];
+        return [...leftOpen, ...posted].filter((m) => m.kind === 'ask' && typeof m.id === 'string' && !answered.has(m.id) && !closed.has(m.id));
     };
     const post = (entry) => {
         mkdirSync(dir, { recursive: true });
@@ -497,6 +511,21 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             post({ kind: 'ask', text: body, choices: picked, ...(many === true ? { many: true } : {}), ...(marked ? { recommended: marked } : {}), ...(offer ? { suggest: offer } : {}), ...(ids ? { to: ids } : {}), ...brief(short), ...inRoom(where, re) });
             return `Posted. Do not wait here: you will be told in the terminal when they answer; then ${how}.${tooLong(short)}${nudge()}`;
         },
+        /* THE QUESTIONS STILL OPEN, the oldest first: sent, neither answered nor closed. `stale`: only those older
+           than so many milliseconds. Nothing is written. */
+        asks({ stale, json = false, now = Date.now(), olderThan = '' } = {}) {
+            const open = openAsks().map((m) => {
+                const at = Date.parse(m.at);
+                const choices = Array.isArray(m.choices) ? m.choices.length : 0;
+                const questions = Array.isArray(m.questions) ? m.questions.length : 0;
+                const title = (typeof m.short === 'string' && m.short.trim() ? m.short : plain(m.text, 2000)).replace(/\s+/g, ' ').trim().slice(0, TITLE_SHOWN);
+                return { id: m.id, at: Number.isFinite(at) ? new Date(at).toISOString() : '', ageMinutes: Number.isFinite(at) ? Math.max(0, Math.floor((now - at) / 60_000)) : null, title, choices, ...(questions ? { questions } : {}), state: 'waiting' };
+            }).filter((a) => stale === undefined || (a.ageMinutes !== null && a.ageMinutes * 60_000 >= stale)).sort((a, b) => a.at.localeCompare(b.at));
+            if (json) return JSON.stringify(open);
+            if (open.length === 0) return stale === undefined ? 'No open question.' : `No open question older than ${olderThan} (${openAsks().length} open).`;
+            const count = (a) => (a.questions ? `${a.questions} questions` : a.choices ? `${a.choices} choices` : 'no choices');
+            return `${open.length} open question${open.length === 1 ? '' : 's'}${stale === undefined ? '' : ` older than ${olderThan}`}, oldest first:\n${open.map((a) => `  [${shownId(a.id)}] ${ageSaid(a.ageMinutes)}, ${count(a)}, ${a.state}: ${a.title}`).join('\n')}`;
+        },
         /* A question they answered another way (a message typed later): closed
            by the agent, with the answer it understood. The screen says so; the
            person may still answer it with its buttons. `id`: the question's, or
@@ -623,12 +652,7 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             const lastId = theirSide.light.at(-1)?.id;
             writeFileSync(READ, JSON.stringify({ lines: count, ...(typeof lastId === 'string' && lastId ? { last: lastId } : {}), reads }));
             /* The questions still open: neither answered nor closed -- those the archive left open, and those after it. */
-            const answered = new Set(theirSide.light.map((m) => m?.answers).filter(Boolean));
-            const mySide = side(OUT_NAME);
-            const posted = mySide.light.filter(Boolean);
-            const closed = new Set(posted.filter((m) => m.kind === 'close').map((m) => m.answers));
-            const leftOpen = Array.isArray(mySide.carry?.from) ? mySide.carry.from.filter((x) => x?.open === true && x.m).map((x) => x.m) : [];
-            const open = [...leftOpen, ...posted].filter((m) => m.kind === 'ask' && typeof m.id === 'string' && !answered.has(m.id) && !closed.has(m.id));
+            const open = openAsks();
             const pending = open.length === 0 ? '' : `\nOpen questions (one they answered another way: close it with parley close ID "the answer you understood"):${open.slice(-10).map((m) => `\n  [${m.id.slice(0, ID_SHOWN)}] ${plain(m.text, 200).replace(/\s+/g, ' ')}`).join('')}`;
             const fromThem = (m) => (m.reaction ? reacted(m) : typeof m.pin === 'string' ? pinnedText(m) : `${m.answers ? `They answered your question "${plain(m.question, 200)}": ` : m.re ? `They replied to your message "${plain(m.quote, 200)}"${m.via === 'voice' ? ` (${dictatedNote(m)})` : ''}: ` : m.via === 'voice' ? `They wrote (${dictatedNote(m)}): ` : 'They wrote: '}${m.answers ? answerText(m) : plain(m.text)}${aboutText(m)}${attached(m)}`);
             if (all || last !== undefined || days !== undefined || before !== undefined) {
@@ -776,6 +800,11 @@ export const VERBS = {
         parts: ['Close a question of yours that they answered another way (in a message typed later, not with its buttons), saying the answer you understood. Their screen shows it; they may still correct it. The id is the one read shows.'],
         options: {},
     },
+    asks: {
+        lines: [['parley asks [--stale 24h] [--json]', 'list your questions still open (not answered, not closed), the oldest first: id, age, choices; --stale: only those older than 90m, 24h, 3d; --json for a program']],
+        parts: ['List your own questions still open: neither answered with its buttons nor closed, the oldest first, each with its id (as read shows it, to close it), its age, its number of choices and its title. Nothing is written and nothing is sent. stale (90m, 24h, 3d): only those that have waited longer. To nudge the person about an old card: close it (close, "re-asked") and ask it again, shorter; or set a reminder with docket remind.'],
+        options: { '--stale': 'value', '--json': 'flag' },
+    },
     doing: {
         lines: [['parley doing [--to ID,ID] [--room ID] "text"', 'say in one short line what you are doing now, each time you move to something new: "reading the 12 recordings"']],
         notes: ['--to ID,ID: voice boxes to say it aloud on at once; --room ID: show it in a room you are in.'],
@@ -828,6 +857,8 @@ export const TOOLS = [
         inputSchema: { type: 'object', properties: { last: { type: 'integer', description: `Optional: the newest so many messages of the exchange, both sides (${LAST_MAX} at most).` }, days: { type: 'integer', description: 'Optional: the messages of the last so many days.' }, before: { type: 'string', description: 'Optional, with last or days: the part before this message (the id read gave).' }, all: { type: 'boolean', description: `Optional: the newest ${ALL_ENTRIES} messages of the exchange.` } } } },
     { name: 'close', description: VERBS.close.text,
         inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'The id of the question, as read shows it.' }, answer: { type: 'string', description: 'The answer you understood, in one line.' } }, required: ['id', 'answer'] } },
+    { name: 'asks', description: VERBS.asks.text,
+        inputSchema: { type: 'object', properties: { stale: { type: 'string', description: 'Optional: only the questions older than this (90m, 24h, 3d).' }, json: { type: 'boolean', description: 'Optional: a JSON list instead of lines.' } } } },
     { name: 'doing', description: VERBS.doing.text,
         inputSchema: { type: 'object', properties: { text: { type: 'string', description: 'One short line, in their language.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to show it there.' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: voice boxes (their ids) to say it aloud on at once -- when they spoke to you through one: first, in a few words, what you are about to do ("Je regarde ton agenda").' } }, required: ['text'] } },
     { name: 'status', description: VERBS.status.text,
@@ -846,6 +877,11 @@ export function serve(dir, { input = process.stdin, output = process.stdout } = 
         if (name === 'tell') return verbs.tell(args.text, { short: args.short, suggest: args.suggest, to: args.to, room: args.room, re: args.re, forward: args.forward, quiet: args.quiet === true });
         if (name === 'ask') return verbs.ask(args.question, args.choices, { to: args.to, room: args.room, re: args.re, short: args.short, many: args.many === true || args.pickMany === true, steps: args.steps === true, recommended: args.recommended ?? args.recommend, suggest: args.suggest, ...(args.input !== undefined ? { input: args.input } : {}), ...(args.questions !== undefined ? { questions: args.questions } : {}) });
         if (name === 'close') return verbs.close(args.id, args.answer);
+        if (name === 'asks') {
+            const span = args.stale === undefined ? undefined : spanOf(args.stale);
+            if (span === null) throw new Error('stale is a span: 90m, 24h or 3d');
+            return verbs.asks({ stale: span, olderThan: args.stale === undefined ? '' : String(args.stale).trim(), json: args.json === true });
+        }
         if (name === 'show') return verbs.show(Array.isArray(args.files) ? args.files : Array.isArray(args.paths) ? args.paths : args.path, args.note, { room: args.room, to: args.to, re: args.re });
         if (name === 'read') return verbs.read({ all: args.all === true, ...(Number.isInteger(args.last) ? { last: args.last } : {}), ...(Number.isInteger(args.days) ? { days: args.days } : {}), ...(typeof args.before === 'string' ? { before: args.before } : {}) });
         if (name === 'status') return verbs.status(args.state, args.note);
