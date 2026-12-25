@@ -248,7 +248,13 @@ export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () =
     const verb = first;
     const before = rest.indexOf('--') < 0 ? rest : rest.slice(0, rest.indexOf('--'));
     if (before.includes('--help') || before.includes('-h')) return { code: 0, out: helpOf(verb), err: '' };
-    if (verb === 'guide') return rest.length ? refused(verb, 'parley guide takes nothing') : { code: 0, out: `${GUIDE}\n`, err: '' };
+    if (verb === 'guide') {
+        if (rest.length) return refused(verb, 'parley guide takes nothing');
+        /* The open topics of this chat, when there is a chat and it has some; the guide needs no chat otherwise. */
+        let topics = '';
+        try { const folder = findFolder({ dir, env, from: cwd }); if (folder) topics = bridge(folder).guideTopics(); } catch { topics = ''; }
+        return { code: 0, out: `${GUIDE}\n${topics ? `\n${topics}` : ''}`, err: '' };
+    }
     /* For the hooks of the agent's tool, not for the agent: nothing printed, ever (a hook's output may
        reach the agent). No folder, or a folder that cannot be written: said by the exit code alone. */
     if (verb === 'pulse') {
@@ -299,8 +305,11 @@ export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () =
             }
             if (how.last !== undefined && how.days !== undefined) return refused(verb, 'read takes --last or --days, not both');
             if (opts['--topic'] !== undefined) how.topic = opts['--topic'];
-            said = verbs.read(how);
+            said = verbs.readNow(how);
             if (!/^(No new message|Nothing was written yet)/.test(said)) said = `${said}\n${REMINDER}`;
+            /* The open topics, last: a line only when some are declared. */
+            const reminded = verbs.topicsLine();
+            if (reminded) said = `${said}\n${reminded}`;
         }
         else if (verb === 'tell') said = verbs.tell(text(plain.join(' ')), { short, suggest, to, room, topic, re, forward: opts['--forward'], quiet: opts['--quiet'] === true });
         else if (verb === 'ask') {
@@ -336,7 +345,7 @@ export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () =
         }
         else if (verb === 'topic') {
             if (plain.length !== 1) return refused(verb, 'parley topic NAME [--mission "one sentence"]');
-            said = verbs.topic(plain[0], opts['--mission']);
+            said = verbs.topic(plain[0], opts['--mission'], { close: opts['--close'] === true, open: opts['--open'] === true });
         }
         else if (verb === 'topics') { if (plain.length) return refused(verb, 'topics takes nothing'); said = verbs.topics(); }
         else if (verb === 'close') said = verbs.close(plain[0], text(plain.slice(1).join(' ')));

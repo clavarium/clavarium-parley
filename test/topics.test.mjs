@@ -108,3 +108,59 @@ test('the help and the guide tell the AI how to use topics, in three lines; topi
     assert.equal(VERBS.topics.tool, false);
     assert.ok(VERBS.read.options['--topic'] && VERBS.tell.options['--topic'] && VERBS.ask.options['--topic'] && VERBS.doing.options['--topic'] && VERBS.show.options['--topic']);
 });
+
+const LINE = /^Open topics: .* -- read one with read --topic NAME$/m;
+
+test('the reminder line: read (with or without --topic, even with nothing new) ends with the open topics and their missions; none declared, no line', (t) => {
+    const cwd = home(t);
+    person(cwd, { id: 'p1', text: 'hello' });
+    const before = go(cwd, ['read']).out;
+    assert.doesNotMatch(before, /Open topics/);
+    assert.doesNotMatch(go(cwd, ['read']).out, /Open topics/);
+    go(cwd, ['tell', '--topic', 'used-only', 'x']);
+    assert.doesNotMatch(go(cwd, ['read', '--all']).out, /Open topics/, 'a label alone is not a declared topic');
+    go(cwd, ['topic', 'test-version', '--mission', 'Check the new version on the VM']);
+    go(cwd, ['topic', 'blog', '--mission', 'Draft the post']);
+    for (const args of [['read'], ['read', '--all'], ['read', '--topic', 'blog'], ['read', '--last', '5']]) {
+        const r = go(cwd, args).out;
+        assert.match(r, LINE, args.join(' '));
+        assert.equal(r.trimEnd().split('\n').at(-1), 'Open topics: test-version (Check the new version on the VM), blog (Draft the post) -- read one with read --topic NAME', args.join(' '));
+    }
+});
+
+test('the reminder line is one line of 200 characters at most, cut cleanly after five topics, and a closed topic is not in it', (t) => {
+    const cwd = home(t);
+    for (let i = 1; i <= 8; i += 1) go(cwd, ['topic', `t${i}`, '--mission', `A mission number ${i} that is rather long, long, long, long`]);
+    const last = go(cwd, ['read', '--all']).out.trimEnd().split('\n').at(-1);
+    assert.ok(last.length <= 200, `${last.length}`);
+    assert.match(last, /\+\d+ -- read one with read --topic NAME$/);
+    assert.match(last, /… \+\d+/);
+    assert.doesNotMatch(last, /t6 /);
+    assert.equal(go(cwd, ['topic', 't1', '--close']).code, 0);
+    assert.doesNotMatch(go(cwd, ['read', '--all']).out, /\bt1 \(/);
+    assert.match(go(cwd, ['topics']).out, /t1: .*\(closed\)/);
+    assert.match(go(cwd, ['topic', 't1']).out, /closed/);
+    assert.equal(go(cwd, ['topic', 't1', '--open']).code, 0);
+    assert.match(go(cwd, ['read', '--all']).out, /\bt1 \(/);
+    assert.equal(go(cwd, ['topic', 't1', '--open', '--close']).code, 1);
+});
+
+test('parley guide lists the open topics with their missions, only when there are some', (t) => {
+    const cwd = home(t);
+    assert.equal(go(cwd, ['guide']).out, `${GUIDE}\n`);
+    go(cwd, ['topic', 'blog', '--mission', 'Draft the post']);
+    go(cwd, ['topic', 'old', '--mission', 'Done long ago']);
+    go(cwd, ['topic', 'old', '--close']);
+    const g = go(cwd, ['guide']).out;
+    assert.ok(g.startsWith(GUIDE));
+    assert.match(g, /Open topics here:\n {2}blog: Draft the post\n$/);
+    assert.doesNotMatch(g, /Done long ago/);
+});
+
+test('the MCP read gives the same reminder line', (t) => {
+    const cwd = home(t);
+    go(cwd, ['topic', 'blog', '--mission', 'Draft the post']);
+    return import('../server/parley-mcp.mjs').then(({ bridge }) => {
+        assert.match(bridge(join(cwd, '.parley')).read({}), LINE);
+    });
+});

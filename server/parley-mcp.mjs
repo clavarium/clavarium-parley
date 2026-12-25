@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.17.128-next.3';
+export const VERSION = '0.17.128-next.4';
 /* A message may be long: the screen folds it, and shows its short version first. */
 export const TEXT_MAX = 16000;
 /* Its short version: a title of one or two lines. */
@@ -248,6 +248,17 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
     };
     const inTopic = (topic) => (topic ? { topic } : {});
     const declared = () => { try { const v = JSON.parse(readFileSync(TOPICS, 'utf8')); return Array.isArray(v) ? v.filter((x) => x && typeof x.name === 'string' && typeof x.mission === 'string') : []; } catch { return []; } };
+    /* The open topics, in one line of 200 characters at most (nothing when none is declared): said at the end of each read. */
+    const topicsLine = () => {
+        const open = declared().filter((x) => !x.closed);
+        if (open.length === 0) return '';
+        const tail = ' -- read one with read --topic NAME', head = 'Open topics: ';
+        const item = (x) => `${x.name}${x.mission ? ` (${x.mission.length > 45 ? `${x.mission.slice(0, 44)}…` : x.mission})` : ''}`;
+        const shown = [];
+        for (const x of open.slice(0, 5)) { if ((head + [...shown, item(x)].join(', ') + (open.length > shown.length + 1 ? ', … +99' : '') + tail).length > 200) break; shown.push(item(x)); }
+        const more = open.length - shown.length;
+        return `${head}${shown.join(', ')}${more ? `, … +${more}` : ''}${tail}`;
+    };
     const toOf = (to, room) => {
         if (to === undefined || to === null || (Array.isArray(to) && to.length === 0)) return undefined;
         /* A list written as JSON text ('["id"]', as some callers send it) is a list too (03-11). */
@@ -593,18 +604,26 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             return ids ? 'Noted, and said aloud there.' : 'Noted.';
         },
         /* A TOPIC'S MISSION, in one sentence (topics.json, in the chat's folder): `mission` given, set (empty: forgotten); alone, said. */
-        topic(name, mission) {
+        topic(name, mission, { close = false, open = false } = {}) {
             const label = topicOf(name);
             if (!label) throw new Error('give the topic\'s name');
+            if (close && open) throw new Error('--close or --open, not both');
             const list = declared();
             const known = list.find((x) => x.name === label);
-            if (mission === undefined) return known ? `${label}: ${known.mission}` : `${label}: no mission declared.`;
-            const one = String(mission).replace(/\s+/g, ' ').trim();
+            if (mission === undefined && !close && !open) return known ? `${label}: ${known.mission || '(no mission)'}${known.closed ? ' (closed)' : ''}` : `${label}: no mission declared.`;
+            const one = mission === undefined ? (known?.mission ?? '') : String(mission).replace(/\s+/g, ' ').trim();
             if (one.length > 200) throw new Error('a mission is one sentence, 200 characters at most');
-            const next = [...list.filter((x) => x.name !== label), ...(one ? [{ name: label, mission: one }] : [])];
+            const closed = close ? true : open ? false : known?.closed === true;
+            const entry = one || closed ? { name: label, mission: one, ...(closed ? { closed: true } : {}) } : null;
+            const next = known ? list.flatMap((x) => (x.name !== label ? [x] : entry ? [entry] : [])) : [...list, ...(entry ? [entry] : [])];
             mkdirSync(dir, { recursive: true });
             writeFileSync(TOPICS, JSON.stringify(next));
-            return one ? `Noted: ${label}: ${one}` : `Noted: the mission of ${label} is gone.`;
+            return one || closed ? `Noted: ${label}${one ? `: ${one}` : ''}${closed ? ' (closed)' : ''}` : `Noted: the mission of ${label} is gone.`;
+        },
+        /* What `parley guide` adds: the open topics, one per line, with their mission; nothing when there are none. */
+        guideTopics() {
+            const open = declared().filter((x) => !x.closed);
+            return open.length ? `Open topics here:\n${open.map((x) => `  ${x.name}${x.mission ? `: ${x.mission}` : ''}`).join('\n')}\n` : '';
         },
         /* The topics: those with a mission, then those only used on messages. */
         topics() {
@@ -613,7 +632,7 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             const list = declared();
             const names = [...list.map((x) => x.name), ...[...seen.keys()].filter((n) => !list.some((x) => x.name === n))];
             if (names.length === 0) return 'No topic yet: parley topic NAME --mission "one sentence", or parley tell --topic NAME "text".';
-            return `${names.length} topic${names.length === 1 ? '' : 's'}:\n${names.map((n) => `  ${n}: ${list.find((x) => x.name === n)?.mission ?? '(no mission)'}${seen.has(n) ? ` -- ${seen.get(n)} of your messages` : ''}`).join('\n')}`;
+            return `${names.length} topic${names.length === 1 ? '' : 's'}:\n${names.map((n) => `  ${n}: ${list.find((x) => x.name === n)?.mission || '(no mission)'}${list.find((x) => x.name === n)?.closed ? ' (closed)' : ''}${seen.has(n) ? ` -- ${seen.get(n)} of your messages` : ''}`).join('\n')}`;
         },
         /* FORGET A SHORT-LIVED SECRET given through the chat: ask the parloir (host) to drop it from its vault
            and the machine at once, before its few minutes are up. The name is the one `parley read` shows
@@ -671,7 +690,13 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
            memory (a restart, a new session) and must pick up the thread -- with
            how to read the part before it (`before`: the id it gives). Either way,
            everything is read afterwards. */
-        read({ all = false, last, days, before, topic } = {}) {
+        read(how = {}) {
+            const said = this.readNow(how), line = topicsLine();
+            return line ? `${said}\n${line}` : said;
+        },
+        topicsLine,
+        /* The same, without the reminder of the topics. */
+        readNow({ all = false, last, days, before, topic } = {}) {
             /* One topic: its messages, and what they wrote on it or to answer one of its cards; it keeps its own place
                (read.topic-NAME.json), never marking the rest read nor counting as read for their screen. */
             const label = topicOf(topic);
@@ -852,9 +877,9 @@ export const VERBS = {
     },
     topic: {
         tool: false,
-        lines: [['parley topic NAME [--mission "one sentence"]', 'a topic and what it is for, in one sentence (alone: say its mission; --mission "": forget it)']],
+        lines: [['parley topic NAME [--mission "one sentence"] [--close | --open]', 'a topic and what it is for, in one sentence (alone: say its mission; --mission "": forget it); --close: finished, no longer reminded; --open: again']],
         parts: ['A topic is a label on messages, so that several subjects live in one conversation without mixing: parley tell --topic NAME, and parley read --topic NAME gives only that subject. Declare what a topic is for in one sentence with --mission; it is kept in topics.json in the chat\'s folder.'],
-        options: { '--mission': 'value' },
+        options: { '--mission': 'value', '--close': 'flag', '--open': 'flag' },
     },
     topics: {
         tool: false,
