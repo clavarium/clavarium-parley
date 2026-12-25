@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.17.128-next.6';
+export const VERSION = '0.17.129-next.1';
 /* A message may be long: the screen folds it, and shows its short version first. */
 export const TEXT_MAX = 16000;
 /* Its short version: a title of one or two lines. */
@@ -247,6 +247,8 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
         return name;
     };
     const inTopic = (topic) => (topic ? { topic } : {});
+    /* The topic each person's message was filed under by a retag event of ours: the last one wins (null: back in All). */
+    const retagged = () => { const map = new Map(); for (const m of allOf(OUT_NAME)) if (m && m.kind === 'retag' && typeof m.retag === 'string') map.set(m.retag, typeof m.topic === 'string' ? m.topic : null); return map; };
     const declared = () => { try { const v = JSON.parse(readFileSync(TOPICS, 'utf8')); return Array.isArray(v) ? v.filter((x) => x && typeof x.name === 'string' && typeof x.mission === 'string') : []; } catch { return []; } };
     /* The open topics, in one line of 200 characters at most (nothing when none is declared): said at the end of each read. */
     const topicsLine = () => {
@@ -620,6 +622,36 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             writeFileSync(TOPICS, JSON.stringify(next));
             return one || closed ? `Noted: ${label}${one ? `: ${one}` : ''}${closed ? ' (closed)' : ''}` : `Noted: the mission of ${label} is gone.`;
         },
+        /* FILE A MESSAGE OF THE PERSON under an open topic (it was written in « All »), or put it back (`topic` empty).
+           Never an edit: an append-only event of ours -- RETAG EVENT, on the agent side (from-agent.jsonl), one line:
+             { id, at, kind: "retag", text: "", retag: <id of the person's message>, topic: "NAME" | null, by: "ai" }
+           (topic null = back to « All »; the last event for a message wins; the person's own line and text never change.) */
+        retag(message, topic) {
+            const given = plain(message, 100).trim().replace(/^\[|\]$/g, '');
+            if (!given) throw new Error('give the id of the person\'s message, as "read" shows it');
+            const none = topic === undefined || topic === null || String(topic).trim() === '' || String(topic).trim() === '-';
+            const label = none ? undefined : topicOf(topic);
+            const theirs = allOf(IN_NAME).filter((m) => m && typeof m.id === 'string' && typeof m.reaction !== 'string' && typeof m.pin !== 'string');
+            const mineLines = allOf(OUT_NAME).filter(Boolean);
+            const match = (list) => list.filter((m) => typeof m.id === 'string' && (m.id === given || (given.length >= ID_SHOWN && m.id.startsWith(given))));
+            const found = match(theirs);
+            if (found.length === 0) {
+                if (match(mineLines.filter((m) => ['say', 'ask', 'show'].includes(m.kind))).length) throw new Error('that message is yours: only the person\'s messages are filed');
+                throw new Error(`no message of the person has the id ${given}`);
+            }
+            if (found.length > 1) throw new Error(`several messages start with ${given}: give more of it`);
+            const target = found[0];
+            if (typeof target.topic === 'string' && target.topic) throw new Error(`they wrote it in the topic ${target.topic} themselves: leave it`);
+            if (label) {
+                const known = declared().find((x) => x.name === label);
+                if (!known) throw new Error(`no such topic: ${label} is not declared (parley topics)`);
+                if (known.closed) throw new Error(`the topic ${label} is closed: it takes nothing`);
+            }
+            const now = retagged().get(target.id) ?? null;
+            if ((label ?? null) === now) return label ? `It is in ${label} already.` : 'It is in All already.';
+            post({ kind: 'retag', text: '', retag: target.id, topic: label ?? null, by: 'ai' });
+            return label ? `Filed under ${label} (the words are unchanged; they see it was filed by you, and can put it back).` : 'Put back in All.';
+        },
         /* What `parley guide` adds: the open topics, one per line, with their mission; nothing when there are none. */
         guideTopics() {
             const open = declared().filter((x) => !x.closed);
@@ -628,7 +660,7 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
         /* The topics: those with a mission, then those only used on messages. */
         topics() {
             const seen = new Map();
-            for (const m of recent(OUT_NAME).lines) if (typeof m?.topic === 'string') seen.set(m.topic, (seen.get(m.topic) ?? 0) + 1);
+            for (const m of recent(OUT_NAME).lines) if (m?.kind !== 'retag' && typeof m?.topic === 'string') seen.set(m.topic, (seen.get(m.topic) ?? 0) + 1);
             const list = declared();
             const names = [...list.map((x) => x.name), ...[...seen.keys()].filter((n) => !list.some((x) => x.name === n))];
             if (names.length === 0) return 'No topic yet: parley topic NAME --mission "one sentence", or parley tell --topic NAME "text".';
@@ -700,8 +732,9 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             /* One topic: its messages, and what they wrote on it or to answer one of its cards; it keeps its own place
                (read.topic-NAME.json), never marking the rest read nor counting as read for their screen. */
             const label = topicOf(topic);
-            const ofTopic = label ? new Map(allOf(OUT_NAME).filter((m) => m && typeof m.id === 'string' && m.topic === label).map((m) => [m.id, true])) : null;
-            const theirs = (m) => !label || m.topic === label || (typeof m.answers === 'string' && ofTopic.has(m.answers)) || (typeof m.re === 'string' && ofTopic.has(m.re));
+            const ofTopic = label ? new Map(allOf(OUT_NAME).filter((m) => m && m.kind !== 'retag' && typeof m.id === 'string' && m.topic === label).map((m) => [m.id, true])) : null;
+            const filed = label ? retagged() : null;
+            const theirs = (m) => !label || (m.topic ?? filed.get(m.id)) === label || (typeof m.answers === 'string' && ofTopic.has(m.answers)) || (typeof m.re === 'string' && ofTopic.has(m.re));
             const mineIn = (m) => !label || m.topic === label;
             const READ_FILE = label ? join(dir, `read.topic-${label}.json`) : READ;
             /* Counted whole, archive included; read from the archive only when what is asked is there. */
@@ -903,6 +936,12 @@ export const VERBS = {
         parts: [`Pin a message of the exchange (yours or theirs) so it stays at the top of their chat and is read again to you after a restart: a decision, a rule, a useful link. ${PINS_MAX} at most; off: true unpins.`],
         options: { '--off': 'flag' },
     },
+    retag: {
+        lines: [['parley retag MESSAGE_ID --topic NAME | --none', 'file a message of the person (written in All) under an open topic, or put it back with --none: only the label changes, never the words']],
+        notes: ['MESSAGE_ID: as read shows it. Only a message of the person, without a topic of their own; the topic must be declared and open. They see "filed by the AI" and can put it back; the message stays in All too.'],
+        parts: ['File a message of the person, written in All, under an open topic when it is clearly about it (if you hesitate, leave it): only its label changes -- its words, and the message in All, stay as they are. none (or topic "-"): put it back in All. Refused for a message of yours, an unknown id, an unknown or closed topic, or a message they wrote in a topic themselves.'],
+        options: { '--topic': 'value', '--none': 'flag' },
+    },
     forget: {
         lines: [['parley forget NAME', 'forget a short-lived secret they pasted in the chat, once you are done with it (at /run/secrets/NAME): the parloir drops it at once']],
         parts: ['Forget a short-lived secret the person pasted in the chat, once you are done with it: the parloir drops it from its store and the machine at once, before its few minutes are up. The name is the one read shows, at /run/secrets/<name>. It clears itself anyway if you do not.'],
@@ -945,6 +984,8 @@ export const TOOLS = [
         inputSchema: { type: 'object', properties: { topic: { type: 'string', description: 'Optional: a topic, a short name; the message carries it, and read with the same topic gives only that subject.' }, text: { type: 'string', description: 'One short line, in their language.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to show it there.' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: voice boxes (their ids) to say it aloud on at once -- when they spoke to you through one: first, in a few words, what you are about to do ("Je regarde ton agenda").' } }, required: ['text'] } },
     { name: 'status', description: VERBS.status.text,
         inputSchema: { type: 'object', properties: { state: { type: 'string', enum: STATES }, note: { type: 'string', description: 'Optional: one short line.' } }, required: ['state'] } },
+    { name: 'retag', description: VERBS.retag.text,
+        inputSchema: { type: 'object', properties: { message: { type: 'string', description: 'The id of the person\'s message, as read shows it.' }, topic: { type: 'string', description: 'The open topic to file it under; empty or "-" puts it back in All.' } }, required: ['message'] } },
     { name: 'forget', description: VERBS.forget.text,
         inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'The secret\'s name, as read shows it (SECRET_ then ten hex).' } }, required: ['name'] } },
     { name: 'pin', description: VERBS.pin.text,
@@ -968,6 +1009,7 @@ export function serve(dir, { input = process.stdin, output = process.stdout } = 
         if (name === 'read') return verbs.read({ topic: args.topic, all: args.all === true, ...(Number.isInteger(args.last) ? { last: args.last } : {}), ...(Number.isInteger(args.days) ? { days: args.days } : {}), ...(typeof args.before === 'string' ? { before: args.before } : {}) });
         if (name === 'status') return verbs.status(args.state, args.note);
         if (name === 'doing') return verbs.doing(args.text, { to: args.to, room: args.room, topic: args.topic });
+        if (name === 'retag') return verbs.retag(args.message, args.topic);
         if (name === 'forget') return verbs.forget(args.name);
         if (name === 'pin') return verbs.pin(args.id, { off: args.off === true });
         throw new Error(`unknown tool: ${name}`);
