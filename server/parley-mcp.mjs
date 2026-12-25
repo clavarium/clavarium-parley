@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.17.129';
+export const VERSION = '0.17.130';
 /* A message may be long: the screen folds it, and shows its short version first. */
 export const TEXT_MAX = 16000;
 /* Its short version: a title of one or two lines. */
@@ -616,7 +616,9 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             const one = mission === undefined ? (known?.mission ?? '') : String(mission).replace(/\s+/g, ' ').trim();
             if (one.length > 200) throw new Error('a mission is one sentence, 200 characters at most');
             const closed = close ? true : open ? false : known?.closed === true;
-            const entry = one || closed ? { name: label, mission: one, ...(closed ? { closed: true } : {}) } : null;
+            /* The day it was closed, kept as it was while it stays closed; none for a topic closed before the date existed (shown, never dated afterwards). */
+            const closedAt = closed ? (known?.closed === true && typeof known.closedAt === 'string' ? known.closedAt : close ? new Date().toISOString() : undefined) : undefined;
+            const entry = one || closed ? { name: label, mission: one, ...(closed ? { closed: true } : {}), ...(closedAt ? { closedAt } : {}) } : null;
             const next = known ? list.flatMap((x) => (x.name !== label ? [x] : entry ? [entry] : [])) : [...list, ...(entry ? [entry] : [])];
             mkdirSync(dir, { recursive: true });
             writeFileSync(TOPICS, JSON.stringify(next));
