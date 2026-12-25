@@ -210,3 +210,27 @@ test('parley guide: the AI closes a topic alone only when clearly finished, othe
     assert.match(g, /parley topic NAME --close/);
     assert.match(g, /tell the person in one line/i);
 });
+
+test('closing a topic dates it (closedAt, ISO); opening it again clears the date; a closed topic without a date stays readable', (t) => {
+    const cwd = home(t);
+    const file = join(cwd, '.parley', 'topics.json');
+    const list = () => JSON.parse(readFileSync(file, 'utf8'));
+    go(cwd, ['topic', 'blog', '--mission', 'Draft the post']);
+    assert.equal(list()[0].closedAt, undefined);
+    const before = Date.now();
+    assert.equal(go(cwd, ['topic', 'blog', '--close']).code, 0);
+    const at = list()[0].closedAt;
+    assert.match(at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/);
+    assert.ok(Date.parse(at) >= before - 1000 && Date.parse(at) <= Date.now() + 1000);
+    /* A mission changed on a closed topic keeps the date; closing it twice does not move it. */
+    go(cwd, ['topic', 'blog', '--mission', 'Post drafted']);
+    go(cwd, ['topic', 'blog', '--close']);
+    assert.equal(list()[0].closedAt, at);
+    assert.equal(go(cwd, ['topic', 'blog', '--open']).code, 0);
+    assert.deepEqual(list()[0], { name: 'blog', mission: 'Post drafted' });
+    /* Closed before the date existed: still closed, still read, nothing invented. */
+    writeFileSync(file, JSON.stringify([{ name: 'old', mission: 'Done', closed: true }]));
+    assert.match(go(cwd, ['topics']).out, /old: Done \(closed\)/);
+    go(cwd, ['topic', 'old', '--mission', 'Done long ago']);
+    assert.deepEqual(list()[0], { name: 'old', mission: 'Done long ago', closed: true });
+});
