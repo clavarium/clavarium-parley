@@ -66,6 +66,7 @@ export const GUIDE = `How to work with the person through Parley
    You decide whether a sub-agent helps on a topic; if not, do it yourself. Isolation is only a convention (same rights).
    parley topic NAME --mission "one sentence"; parley topics lists them.
    If a message of the person clearly concerns an open topic, file it with retag; if you hesitate, leave it in All.
+   A topic no longer useful: close it yourself only when it is clearly and obviously finished; otherwise propose it with a parley ask card. Either way tell the person in one line. Close: parley topic NAME --close.
 
 What their screen shows (more: parley tell --help, parley ask --help, parley show --help):
 

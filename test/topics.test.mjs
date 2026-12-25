@@ -203,3 +203,10 @@ test('the screen tags a message with its topic, only when the application asks (
     assert.deepEqual(await tags({}), [], 'not asked: nothing added');
     assert.deepEqual(await tags({ topicTags: true }), ['release', 'release'], 'asked: both sides, never on a free message');
 });
+
+test('parley guide: the AI closes a topic alone only when clearly finished, otherwise proposes it with a card, and says so', (t) => {
+    const g = go(home(t), ['guide']).out;
+    assert.match(g, /close it yourself only when it is clearly and obviously finished; otherwise propose it with a parley ask card/i);
+    assert.match(g, /parley topic NAME --close/);
+    assert.match(g, /tell the person in one line/i);
+});
