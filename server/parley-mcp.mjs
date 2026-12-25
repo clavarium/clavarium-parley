@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.17.128-next.2';
+export const VERSION = '0.17.128-next.3';
 /* A message may be long: the screen folds it, and shows its short version first. */
 export const TEXT_MAX = 16000;
 /* Its short version: a title of one or two lines. */
@@ -238,6 +238,16 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
     };
     /* In a room: where it goes, and the room's message it answers (its id there, or its first 8 characters). */
     const inRoom = (where, re, forward) => (where ? { room: where.id, ...(typeof re === 'string' && re.trim() ? { re: re.trim().slice(0, 80) } : {}), ...(typeof forward === 'string' && forward.trim() ? { forward: forward.trim().slice(0, 80) } : {}) } : {});
+    /* A topic (sub-conversations, simple version): one short plain label on a message; the mission of each, one sentence, in topics.json. */
+    const TOPICS = join(dir, 'topics.json');
+    const topicOf = (topic) => {
+        if (topic === undefined || topic === null || topic === '') return undefined;
+        const name = String(topic).trim();
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(name)) throw new Error('a topic is a short name: letters, digits, . _ - (40 characters at most, no spaces)');
+        return name;
+    };
+    const inTopic = (topic) => (topic ? { topic } : {});
+    const declared = () => { try { const v = JSON.parse(readFileSync(TOPICS, 'utf8')); return Array.isArray(v) ? v.filter((x) => x && typeof x.name === 'string' && typeof x.mission === 'string') : []; } catch { return []; } };
     const toOf = (to, room) => {
         if (to === undefined || to === null || (Array.isArray(to) && to.length === 0)) return undefined;
         /* A list written as JSON text ('["id"]', as some callers send it) is a list too (03-11). */
@@ -443,7 +453,7 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
     };
     /* SEVERAL QUESTIONS AT ONCE, one card: each one choice, several to tick, or free.
        The text says them all, for a screen or a reader that knows nothing of `questions`. */
-    const group = (intro, questions, short, { steps = false } = {}) => {
+    const group = (intro, questions, short, { steps = false, topic } = {}) => {
         /* One question alone comes here too when it has a selector. */
         if (!Array.isArray(questions) || (questions.length < 2 && !questions.some((q) => q?.input))) throw new Error('questions asked together are two at least');
         if (questions.length > GROUP_MAX) throw new Error(`${GROUP_MAX} questions at most at once`);
@@ -469,12 +479,13 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
         const lead = whole(intro ?? '', 2000, 'introduction').trim();
         if (short !== undefined) whole(short, SHORT_KEPT, 'short version');
         const text = `${lead ? `${lead}\n\n` : ''}${list.map((q, i) => `${i + 1}. ${q.question.replace(/\s+/g, ' ')}${q.choices.length ? ` (${q.many ? 'several: ' : ''}${q.choices.join(' / ')})` : inputSaid(q.input)}`).join('\n')}`;
-        post({ kind: 'ask', text, choices: [], questions: list, ...(lead ? { intro: lead } : {}), ...(steps ? { steps: true } : {}), ...brief(short) });
+        post({ kind: 'ask', text, choices: [], questions: list, ...(lead ? { intro: lead } : {}), ...(steps ? { steps: true } : {}), ...brief(short), ...inTopic(topic) });
         return `Posted, ${list.length === 1 ? 'the question with its selector' : `${list.length} questions as one card`}. Do not wait here: you will be told in the terminal when they answer; then ${how}.${tooLong(short)}${nudge()}`;
     };
     return {
         standing,
-        tell(text, { short, suggest, to, room, re, forward, quiet } = {}) {
+        tell(text, { short, suggest, to, room, re, forward, quiet, topic } = {}) {
+            const label = topicOf(topic);
             /* Quiet (18-12): a routine check that found nothing; in their own thread only, never aloud nor in a room. */
             if (quiet === true && (room !== undefined && room !== null && room !== '')) throw new Error('quiet is for your own thread, not a room');
             if (quiet === true && (Array.isArray(to) ? to.length : String(to ?? '').trim())) throw new Error('quiet is for your own thread, not voice boxes (to)');
@@ -488,15 +499,16 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             const offer = suggestOf(suggest);
             const where = roomOf(room);
             const ids = toOf(to, where);
-            post({ kind: 'say', text: body, ...brief(short), ...(offer ? { suggest: offer } : {}), ...(ids ? { to: ids } : {}), ...inRoom(where, re, forward), ...(quiet === true ? { quiet: true } : {}) });
+            post({ kind: 'say', text: body, ...brief(short), ...(offer ? { suggest: offer } : {}), ...(ids ? { to: ids } : {}), ...inRoom(where, re, forward), ...inTopic(label), ...(quiet === true ? { quiet: true } : {}) });
             return `Posted${where ? ` in the room ${where.name}` : ''}. ${ids ? 'It is said aloud where you sent it, and shown on their screen.' : 'They will read it on their screen.'}${asksInTell(body) ? ASK_HINT : ''}${tooLong(short)}${nudge()}`;
         },
         /* `many`: several of its choices may be ticked, sent together; a screen
            that does not know it shows them as single choices, which still answer. */
-        ask(question, choices, { short, many = false, questions, input, steps = false, recommended, suggest, to, room, re } = {}) {
-            if (questions !== undefined) { if (recommended !== undefined) throw new Error('asked together, each question says its own recommended'); return group(question, questions, short, { steps }); }
+        ask(question, choices, { short, many = false, questions, input, steps = false, recommended, suggest, to, room, re, topic } = {}) {
+            const label = topicOf(topic);
+            if (questions !== undefined) { if (recommended !== undefined) throw new Error('asked together, each question says its own recommended'); return group(question, questions, short, { steps, topic: label }); }
             /* One question with a selector: a card of one (what it recommends goes in its input). */
-            if (input !== undefined) return group('', [{ id: 'answer', question, input: recommended === undefined || (input && typeof input === 'object' && input.recommended !== undefined) ? input : { ...input, recommended } }], short);
+            if (input !== undefined) return group('', [{ id: 'answer', question, input: recommended === undefined || (input && typeof input === 'object' && input.recommended !== undefined) ? input : { ...input, recommended } }], short, { topic: label });
             const body = whole(question, TEXT_MAX, 'question');
             if (!body.trim()) throw new Error('the question is empty');
             if (short !== undefined) whole(short, SHORT_KEPT, 'short version');
@@ -508,7 +520,7 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             /* Asked on a voice box (03-11): said aloud there, and the box listens after for the answer. */
             const where = roomOf(room);
             const ids = toOf(to, where);
-            post({ kind: 'ask', text: body, choices: picked, ...(many === true ? { many: true } : {}), ...(marked ? { recommended: marked } : {}), ...(offer ? { suggest: offer } : {}), ...(ids ? { to: ids } : {}), ...brief(short), ...inRoom(where, re) });
+            post({ kind: 'ask', text: body, choices: picked, ...(many === true ? { many: true } : {}), ...(marked ? { recommended: marked } : {}), ...(offer ? { suggest: offer } : {}), ...(ids ? { to: ids } : {}), ...brief(short), ...inRoom(where, re), ...inTopic(label) });
             return `Posted. Do not wait here: you will be told in the terminal when they answer; then ${how}.${tooLong(short)}${nudge()}`;
         },
         /* THE QUESTIONS STILL OPEN, the oldest first: sent, neither answered nor closed. `stale`: only those older
@@ -549,7 +561,8 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
         /* `target`: one path, or several files shown together as one gallery,
            each a path or { path, title }: a title says what it is ("Home page,
            before"), the name of the file is only the fallback. */
-        show(target, note, { from = process.cwd(), room, to, re } = {}) {
+        show(target, note, { from = process.cwd(), room, to, re, topic } = {}) {
+            const label = topicOf(topic);
             const list = (Array.isArray(target) ? target : [target]).map((f) => (f && typeof f === 'object' ? { path: plain(f.path, 1000), title: whole(f.title ?? '', TITLE_MAX, 'title').replace(/\s+/g, ' ').trim() } : { path: plain(f, 1000), title: '' }));
             if (list.length === 0 || list.some((f) => !f.path.trim())) throw new Error('the path is empty');
             if (list.length > SHOW_MAX) throw new Error(`${SHOW_MAX} files at most at once`);
@@ -557,7 +570,7 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             const several = Array.isArray(target) || files[0].title;
             /* In a room it is in (07-11): shown there, opened through its own conversation. */
             const where = roomOf(room); const ids = toOf(to, where);
-            post({ kind: 'show', path: files[0].path, text: whole(note ?? '', 500, 'note'), ...(several ? { files } : {}), ...(ids ? { to: ids } : {}), ...inRoom(where, re) });
+            post({ kind: 'show', path: files[0].path, text: whole(note ?? '', 500, 'note'), ...(several ? { files } : {}), ...(ids ? { to: ids } : {}), ...inRoom(where, re), ...inTopic(label) });
             if (where) return `Posted in the room ${where.name}: its members open it through your conversation.`;
             return `${files.length > 1 ? `Posted, as one gallery of ${files.length}. They can open them from their screen if they are in a folder they share with you.` : 'Posted. They can open it from their screen if it is in a folder they share with you.'}${nudge()}`;
         },
@@ -569,14 +582,38 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
         /* One line, said each time it moves to something new: it is shown while
            it works, and goes when its next message comes; what came before stays
            one click away. */
-        doing(text, { to, room } = {}) {
+        doing(text, { to, room, topic } = {}) {
+            const label = topicOf(topic);
             const line = whole(text, DOING_MAX, 'line').replace(/\s+/g, ' ').trim();
             if (!line) throw new Error('the text is empty');
             /* Said aloud at once where it is sent too (a voice box spoken from, 03-11): what it is about to do. */
             const where = roomOf(room);
             const ids = toOf(to, where);
-            post({ kind: 'doing', text: line, ...(ids ? { to: ids } : {}), ...inRoom(where) });
+            post({ kind: 'doing', text: line, ...(ids ? { to: ids } : {}), ...inRoom(where), ...inTopic(label) });
             return ids ? 'Noted, and said aloud there.' : 'Noted.';
+        },
+        /* A TOPIC'S MISSION, in one sentence (topics.json, in the chat's folder): `mission` given, set (empty: forgotten); alone, said. */
+        topic(name, mission) {
+            const label = topicOf(name);
+            if (!label) throw new Error('give the topic\'s name');
+            const list = declared();
+            const known = list.find((x) => x.name === label);
+            if (mission === undefined) return known ? `${label}: ${known.mission}` : `${label}: no mission declared.`;
+            const one = String(mission).replace(/\s+/g, ' ').trim();
+            if (one.length > 200) throw new Error('a mission is one sentence, 200 characters at most');
+            const next = [...list.filter((x) => x.name !== label), ...(one ? [{ name: label, mission: one }] : [])];
+            mkdirSync(dir, { recursive: true });
+            writeFileSync(TOPICS, JSON.stringify(next));
+            return one ? `Noted: ${label}: ${one}` : `Noted: the mission of ${label} is gone.`;
+        },
+        /* The topics: those with a mission, then those only used on messages. */
+        topics() {
+            const seen = new Map();
+            for (const m of recent(OUT_NAME).lines) if (typeof m?.topic === 'string') seen.set(m.topic, (seen.get(m.topic) ?? 0) + 1);
+            const list = declared();
+            const names = [...list.map((x) => x.name), ...[...seen.keys()].filter((n) => !list.some((x) => x.name === n))];
+            if (names.length === 0) return 'No topic yet: parley topic NAME --mission "one sentence", or parley tell --topic NAME "text".';
+            return `${names.length} topic${names.length === 1 ? '' : 's'}:\n${names.map((n) => `  ${n}: ${list.find((x) => x.name === n)?.mission ?? '(no mission)'}${seen.has(n) ? ` -- ${seen.get(n)} of your messages` : ''}`).join('\n')}`;
         },
         /* FORGET A SHORT-LIVED SECRET given through the chat: ask the parloir (host) to drop it from its vault
            and the machine at once, before its few minutes are up. The name is the one `parley read` shows
@@ -634,33 +671,40 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
            memory (a restart, a new session) and must pick up the thread -- with
            how to read the part before it (`before`: the id it gives). Either way,
            everything is read afterwards. */
-        read({ all = false, last, days, before } = {}) {
+        read({ all = false, last, days, before, topic } = {}) {
+            /* One topic: its messages, and what they wrote on it or to answer one of its cards; it keeps its own place
+               (read.topic-NAME.json), never marking the rest read nor counting as read for their screen. */
+            const label = topicOf(topic);
+            const ofTopic = label ? new Map(allOf(OUT_NAME).filter((m) => m && typeof m.id === 'string' && m.topic === label).map((m) => [m.id, true])) : null;
+            const theirs = (m) => !label || m.topic === label || (typeof m.answers === 'string' && ofTopic.has(m.answers)) || (typeof m.re === 'string' && ofTopic.has(m.re));
+            const mineIn = (m) => !label || m.topic === label;
+            const READ_FILE = label ? join(dir, `read.topic-${label}.json`) : READ;
             /* Counted whole, archive included; read from the archive only when what is asked is there. */
             const theirSide = side(IN_NAME);
             const count = theirSide.total;
             let seen = 0, lastRead = null;
-            try { const r = JSON.parse(readFileSync(READ, 'utf8')); seen = Number(r.lines) || 0; lastRead = typeof r.last === 'string' && r.last ? r.last : null; } catch { /* nothing was read yet */ }
+            try { const r = JSON.parse(readFileSync(READ_FILE, 'utf8')); seen = Number(r.lines) || 0; lastRead = typeof r.last === 'string' && r.last ? r.last : null; } catch { /* nothing was read yet */ }
             /* WHERE IT STOPPED, BY THE ID OF THE LAST LINE READ (14-12): a count alone, once a line of theirs went from
                the file, skipped their next message ("No new message") and left the newest unread on their screen. */
             const at = lastRead === null ? -1 : theirSide.light.findLastIndex((m) => m?.id === lastRead);
             if (at >= 0) seen = theirSide.base + at + 1;
             if (seen > count) seen = 0;
             let reads = [];
-            try { const r = JSON.parse(readFileSync(READ, 'utf8')).reads; if (Array.isArray(r)) reads = r.filter((x) => x && Number.isInteger(x.lines) && typeof x.at === 'string'); } catch { /* none kept yet */ }
+            try { const r = label ? [] : JSON.parse(readFileSync(READ, 'utf8')).reads; if (Array.isArray(r)) reads = r.filter((x) => x && Number.isInteger(x.lines) && typeof x.at === 'string'); } catch { /* none kept yet */ }
             if (count > seen) reads = [...reads, { lines: count, at: new Date().toISOString() }].slice(-READS_KEPT);
             mkdirSync(dir, { recursive: true });
             const lastId = theirSide.light.at(-1)?.id;
-            writeFileSync(READ, JSON.stringify({ lines: count, ...(typeof lastId === 'string' && lastId ? { last: lastId } : {}), reads }));
+            writeFileSync(READ_FILE, JSON.stringify({ lines: count, ...(typeof lastId === 'string' && lastId ? { last: lastId } : {}), reads }));
             /* The questions still open: neither answered nor closed -- those the archive left open, and those after it. */
-            const open = openAsks();
+            const open = openAsks().filter(mineIn);
             const pending = open.length === 0 ? '' : `\nOpen questions (one they answered another way: close it with parley close ID "the answer you understood"):${open.slice(-10).map((m) => `\n  [${m.id.slice(0, ID_SHOWN)}] ${plain(m.text, 200).replace(/\s+/g, ' ')}`).join('')}`;
             const fromThem = (m) => (m.reaction ? reacted(m) : typeof m.pin === 'string' ? pinnedText(m) : `${m.answers ? `They answered your question "${plain(m.question, 200)}": ` : m.re ? `They replied to your message "${plain(m.quote, 200)}"${m.via === 'voice' ? ` (${dictatedNote(m)})` : ''}: ` : m.via === 'voice' ? `They wrote (${dictatedNote(m)}): ` : 'They wrote: '}${m.answers ? answerText(m) : plain(m.text)}${aboutText(m)}${attached(m)}`);
             if (all || last !== undefined || days !== undefined || before !== undefined) {
-                const theirs = allOf(IN_NAME).flatMap((m, i) => (m ? [{ id: String(m.id ?? ''), at: String(m.at ?? ''), text: `${fromThem(m)}${i >= seen ? ' (new)' : ''}` }] : []));
-                const mine = allOf(OUT_NAME).filter((m) => m && ['say', 'ask', 'show', 'close'].includes(m.kind)).map((m) => ({ id: String(m.id ?? ''), at: String(m.at ?? ''),
+                const theirsAll = allOf(IN_NAME).flatMap((m, i) => (m && theirs(m) ? [{ id: String(m.id ?? ''), at: String(m.at ?? ''), text: `${fromThem(m)}${i >= seen ? ' (new)' : ''}` }] : []));
+                const mine = allOf(OUT_NAME).filter((m) => m && ['say', 'ask', 'show', 'close'].includes(m.kind) && (mineIn(m) || (m.kind === 'close' && ofTopic.has(m.answers)))).map((m) => ({ id: String(m.id ?? ''), at: String(m.at ?? ''),
                     text: m.kind === 'close' ? `You closed a question, the answer you understood being: ${plain(m.text, 500)}` : m.kind === 'ask' && Array.isArray(m.questions) ? `You asked them ${m.questions.length} questions at once: ${plain(m.text)}` : m.kind === 'ask' ? `You asked them: ${plain(m.text)}${Array.isArray(m.choices) && m.choices.length ? ` (${m.many === true ? 'several could be ticked' : 'choices'}: ${m.choices.map((c) => plain(c, 200)).join(', ')})` : ''}`
                         : m.kind === 'show' ? (Array.isArray(m.files) && m.files.length > 1 ? `You showed them ${m.files.length} files: ${m.files.map((f) => `${plain(f?.path, 1000)}${f?.title ? ` "${plain(f.title, 120)}"` : ''}`).join(', ')}${m.text ? ` (${plain(m.text, 500)})` : ''}` : `You showed them a file: ${plain(m.path, 1000)}${m.text ? ` (${plain(m.text, 500)})` : ''}`) : `You told them: ${plain(m.text)}` }));
-                const every = [...mine, ...theirs].sort((a, b) => a.at.localeCompare(b.at));
+                const every = [...mine, ...theirsAll].sort((a, b) => a.at.localeCompare(b.at));
                 if (every.length === 0) return `Nothing was written yet, on either side.${pending}`;
                 /* Older than the entry `before` (its id, or its first 8 characters or more). */
                 let end = every.length;
@@ -689,7 +733,7 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
                 const pinned = before === undefined && pins.length ? `Pinned (${pins.length}):\n${pins.map((p) => `  [${p.toAt.slice(0, 16).replace('T', ' ')} ${shownId(p.id)}] ${p.from === 'agent' ? 'yours' : 'theirs'}, pinned by ${p.by === 'agent' ? 'you' : 'them'}: ${p.text}`).join('\n')}\n\n` : '';
                 return `${pinned}${head}\n${both.join('\n')}${older}\nEnd of what was asked: everything is read now.${pending}`;
             }
-            const fresh = (seen >= theirSide.base ? theirSide.light.slice(seen - theirSide.base) : allOf(IN_NAME).slice(seen)).filter(Boolean);
+            const fresh = (seen >= theirSide.base ? theirSide.light.slice(seen - theirSide.base) : allOf(IN_NAME).slice(seen)).filter((m) => m && theirs(m));
             if (fresh.length === 0) return `No new message.${pending}`;
             /* What they wrote is work: said, so that their screen shows it moving (or still, said so). */
             const next = stale() || (standing()?.state === 'working' ? '' : '\nWhen you start on it, say so: parley doing "what you do"; when you finish: parley status done.');
@@ -753,6 +797,7 @@ export const EXAMPLES = {
     show: ['parley show before.png="Home page, before" after.png="Home page, after" "The new header"'],
 };
 const ROOM_NOTE = '--room ID [--re MSG]: in a room you are in, answering its message MSG.';
+const TOPIC_NOTE = '--topic NAME: label the message with a topic (a short name); read --topic NAME gives only that topic.';
 const SUGGEST_NOTE = '--suggest "reply": only when you would answer in their place: the reply you suggest, greyed in their box, theirs with Tab or a touch.';
 export const VERBS = {
     read: {
@@ -761,16 +806,16 @@ export const VERBS = {
             ['parley read --last 100', 'the end of the exchange, both sides, oldest first (or --days 2): to pick up the thread after a restart; it ends with how to read what came before: parley read --before ID (as far back as needed); the messages pinned come first'],
             ['parley read --all', `the newest ${ALL_ENTRIES} messages of the exchange`],
         ],
-        notes: [`--last N: ${LAST_MAX} at most. --last or --days, not both; --before ID with either.`],
+        notes: [`--last N: ${LAST_MAX} at most. --last or --days, not both; --before ID with either.`, '--topic NAME: only the messages of that topic (yours, and theirs on it or answering its cards); it keeps its own place, so the plain read still gets everything.'],
         parts: ['Read what was written to you since you last read: new instructions, answers to your questions, files they attached, their reactions to your messages (only "go ahead" authorizes what a message proposes; "stop" means stop now), and the questions still open with their ids. A message they dictated is said so: it may hold recognition mistakes. Call it when you are told a message arrived, and before you finish a task. After a restart, to pick up the thread: last (the newest messages, both sides, oldest first) or days, the pinned messages first; it says how to read further back (before: the id it gives). The exchange is kept whole: read back as far as you need. Each message comes with its id: what a card or a reply can point to.'],
-        options: { '--last': 'value', '--days': 'value', '--before': 'value', '--all': 'flag' },
+        options: { '--last': 'value', '--days': 'value', '--before': 'value', '--all': 'flag', '--topic': 'value' },
     },
     tell: {
         lines: [['parley tell [--short "title"] [--quiet] [--to ID,ID] [--room ID [--re MSG]] "text"', 'tell them something; --to: voice boxes that say it aloud; --room: in a room you are in']],
-        notes: ['--quiet: only for a routine check that found nothing for them (not with --to or --room).', 'The text from standard input: parley tell - <<\'EOF\' ... EOF.', '--to ID,ID: the ids of voice boxes (commas, or --to again); the text alone is said.', ROOM_NOTE, '--forward MSG, with --room and --to (AIs of the room): hand that room message on, as it is.', SUGGEST_NOTE],
+        notes: [TOPIC_NOTE, '--quiet: only for a routine check that found nothing for them (not with --to or --room).', 'The text from standard input: parley tell - <<\'EOF\' ... EOF.', '--to ID,ID: the ids of voice boxes (commas, or --to again); the text alone is said.', ROOM_NOTE, '--forward MSG, with --room and --to (AIs of the room): hand that room message on, as it is.', SUGGEST_NOTE],
         parts: ['Tell the person you work for something: where you are, what you did, what you found. They read it on their own screen, not in this terminal. It does not wait for an answer.', 'quiet: only for a routine check that found nothing for them; it shows, but does not move this conversation up in their list.', DECIDING, NO_QUESTION_TELL, WRITING, SHORTER, RICH, CHARTS],
         examples: EXAMPLES.tell,
-        options: { '--short': 'value', '--suggest': 'value', '--to': 'list', '--room': 'value', '--re': 'value', '--forward': 'value', '--quiet': 'flag' },
+        options: { '--short': 'value', '--suggest': 'value', '--to': 'list', '--room': 'value', '--re': 'value', '--forward': 'value', '--quiet': 'flag', '--topic': 'value' },
     },
     ask: {
         lines: [
@@ -778,22 +823,22 @@ export const VERBS = {
             ['parley ask [--short "title"] "question" "answer" "answer"', 'the same, the answers as words after the question (with --short: its title, then the question or -, then the answers)'],
             ['parley ask [--short "title"] --group - <<\'EOF\' ... EOF', `several questions at once, one card, one Send: JSON on standard input, {"question": "intro, optional", "questions": [{"id", "label", "question", "choices"?, "many"?}]}, ${GROUP_MAX} at most (a question may carry an "input" selector instead of choices: slider, range, scale, stars, number, rank, split, table, date, time, datetime, text, yesno; "steps": true for long ones; "recommended": the choice you recommend, or in "input" the value its selector starts at)`],
         ],
-        notes: ['On the command line: many is --pick-many, choices --choice (again for each), recommended --recommend, questions --group -.', '--to ID,ID: voice boxes to ask it aloud on (the box listens after). ' + ROOM_NOTE, SUGGEST_NOTE],
+        notes: [TOPIC_NOTE, 'On the command line: many is --pick-many, choices --choice (again for each), recommended --recommend, questions --group -.', '--to ID,ID: voice boxes to ask it aloud on (the box listens after). ' + ROOM_NOTE, SUGGEST_NOTE],
         parts: ['Ask the person you work for a question, instead of asking it in the terminal. It does NOT wait: it posts the question and returns at once. Stop or go on with something else; you will be told in the terminal when a message arrives, then call read. A question they answered another way (a message typed later): close it with close.', DECIDING, ASKING, 'Several to tick: many: true.', GROUPING, 'Together: questions, instead of question and choices.', WRITING, RICH, CHARTS],
         examples: [...EXAMPLES.many, ...EXAMPLES.picture, ...EXAMPLES.group],
-        options: { '--short': 'value', '--pick-many': 'flag', '--group': 'flag', '--choice': 'list', '--recommend': 'list', '--suggest': 'value', '--to': 'list', '--room': 'value', '--re': 'value' },
+        options: { '--short': 'value', '--pick-many': 'flag', '--group': 'flag', '--choice': 'list', '--recommend': 'list', '--suggest': 'value', '--to': 'list', '--room': 'value', '--re': 'value', '--topic': 'value' },
     },
     show: {
         lines: [
             ['parley show [--room ID [--to ID] [--re MSG]] path ["note"]', 'point them to a file you made (--room: in a room you are in)'],
             ['parley show a.png="title" b.png="title" ["note"]', 'several files at once, one gallery, each with its title'],
         ],
-        notes: ['--to ID,ID, with --room: the members it is for.'],
+        notes: ['--to ID,ID, with --room: the members it is for.', TOPIC_NOTE],
         parts: ['Point the person you work for to a file you made (a report, a picture, a page), or to several at once, so that they can open them from their screen.', GALLERY, 'Put them in a folder you share with them.'],
         /* For the command: a picture may also go inside a message, as the chat shows it. */
         more: [`In a message (parley tell), instead: ${WRITING}`],
         examples: EXAMPLES.show,
-        options: { '--room': 'value', '--to': 'list', '--re': 'value' },
+        options: { '--room': 'value', '--to': 'list', '--re': 'value', '--topic': 'value' },
     },
     close: {
         lines: [['parley close ID "answer"', 'close a question of yours they answered another way (a message typed later), saying the answer you understood; ID as read shows it']],
@@ -805,11 +850,23 @@ export const VERBS = {
         parts: ['List your own questions still open: neither answered with its buttons nor closed, the oldest first, each with its id (as read shows it, to close it), its age, its number of choices and its title. Nothing is written and nothing is sent. stale (90m, 24h, 3d): only those that have waited longer. To nudge the person about an old card: close it (close, "re-asked") and ask it again, shorter; or set a reminder with docket remind.'],
         options: { '--stale': 'value', '--json': 'flag' },
     },
+    topic: {
+        tool: false,
+        lines: [['parley topic NAME [--mission "one sentence"]', 'a topic and what it is for, in one sentence (alone: say its mission; --mission "": forget it)']],
+        parts: ['A topic is a label on messages, so that several subjects live in one conversation without mixing: parley tell --topic NAME, and parley read --topic NAME gives only that subject. Declare what a topic is for in one sentence with --mission; it is kept in topics.json in the chat\'s folder.'],
+        options: { '--mission': 'value' },
+    },
+    topics: {
+        tool: false,
+        lines: [['parley topics', 'the topics, each with its mission and how many of your messages carry it']],
+        parts: ['List the topics: those with a mission, and those only used as a label on your messages.'],
+        options: {},
+    },
     doing: {
         lines: [['parley doing [--to ID,ID] [--room ID] "text"', 'say in one short line what you are doing now, each time you move to something new: "reading the 12 recordings"']],
-        notes: ['--to ID,ID: voice boxes to say it aloud on at once; --room ID: show it in a room you are in.'],
+        notes: ['--to ID,ID: voice boxes to say it aloud on at once; --room ID: show it in a room you are in.', TOPIC_NOTE],
         parts: ['Say in one short line what you are doing right now ("reading the 12 recordings", "running the tests"), each time you move to something new. Their screen shows it while you work, and keeps what came before. It does not wait.'],
-        options: { '--to': 'list', '--room': 'value' },
+        options: { '--to': 'list', '--room': 'value', '--topic': 'value' },
     },
     status: {
         lines: [[`parley status ${STATES.join('|')} ["note"]`, 'say where you are: working when you start, or while a job runs in the background (it will call you back; say what runs with doing); done when you stop, nothing still runs and they have nothing to do; waiting only when you need their answer or action']],
@@ -846,21 +903,21 @@ export const DIGEST = `About parley: their screen shows Markdown (lists, tables,
 Each verb has its own help: parley tell --help, parley ask --help, parley show --help; how to work with them: parley guide. (Said once.)`;
 export const TOOLS = [
     { name: 'tell', description: VERBS.tell.text,
-        inputSchema: { type: 'object', properties: { text: { type: 'string', description: 'What to tell them, in Markdown.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to answer there (a message from a room gives it); without it, your words stay in your own thread.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer (given as "its message there").' }, forward: { type: 'string', description: 'Optional, with room and to (AIs of the room): hand that room message on, as it is, to them (its id); text may then be left empty.' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: the ids of voice boxes that say it aloud (a message from one gives its id). The text alone is said: never put their names in it to address them.' }, short: { type: 'string', description: 'Optional, for a long text: its title, one or two lines.' }, quiet: { type: 'boolean', description: 'Optional: true only for a routine check that found nothing for them.' }, suggest: { type: 'string', description: 'Optional, only when you would answer in their place: the reply you suggest, in their words and language (one to three lines). It is shown greyed in their box; one key (Tab) or one touch makes it theirs, to send or change.' } }, required: ['text'] } },
+        inputSchema: { type: 'object', properties: { topic: { type: 'string', description: 'Optional: a topic, a short name; the message carries it, and read with the same topic gives only that subject.' }, text: { type: 'string', description: 'What to tell them, in Markdown.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to answer there (a message from a room gives it); without it, your words stay in your own thread.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer (given as "its message there").' }, forward: { type: 'string', description: 'Optional, with room and to (AIs of the room): hand that room message on, as it is, to them (its id); text may then be left empty.' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: the ids of voice boxes that say it aloud (a message from one gives its id). The text alone is said: never put their names in it to address them.' }, short: { type: 'string', description: 'Optional, for a long text: its title, one or two lines.' }, quiet: { type: 'boolean', description: 'Optional: true only for a routine check that found nothing for them.' }, suggest: { type: 'string', description: 'Optional, only when you would answer in their place: the reply you suggest, in their words and language (one to three lines). It is shown greyed in their box; one key (Tab) or one touch makes it theirs, to send or change.' } }, required: ['text'] } },
     { name: 'ask', description: VERBS.ask.text,
-        inputSchema: { type: 'object', properties: { room: { type: 'string', description: 'Optional: the id of a room you are in, to answer there (a message from a room gives it); without it, your words stay in your own thread.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer (given as "its message there").' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: voice boxes (their ids) to ask it aloud on; the box listens after for the answer.' }, question: { type: 'string' }, choices: { type: 'array', items: { type: 'string' }, description: 'Optional: the answers they can pick from.' }, many: { type: 'boolean', description: 'Optional, with two choices or more: they may tick several, sent together; read lists those ticked.' },
+        inputSchema: { type: 'object', properties: { topic: { type: 'string', description: 'Optional: a topic, a short name; the message carries it, and read with the same topic gives only that subject.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to answer there (a message from a room gives it); without it, your words stay in your own thread.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer (given as "its message there").' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: voice boxes (their ids) to ask it aloud on; the box listens after for the answer.' }, question: { type: 'string' }, choices: { type: 'array', items: { type: 'string' }, description: 'Optional: the answers they can pick from.' }, many: { type: 'boolean', description: 'Optional, with two choices or more: they may tick several, sent together; read lists those ticked.' },
             questions: { type: 'array', maxItems: GROUP_MAX, description: `Optional: 2 to ${GROUP_MAX} questions asked together, as one card, answered with one Send; read gives each answer by its id. question is then an optional introduction.`,
                 items: { type: 'object', properties: { id: { type: 'string', description: 'Short, letters, digits, - or _: the answer names it.' }, label: { type: 'string', description: 'A word or two for its tab, in their language.' }, question: { type: 'string' }, choices: { type: 'array', items: { type: 'string' } }, many: { type: 'boolean' }, recommended: { description: 'Optional, only when you do recommend one: the choice you recommend, written exactly as in choices (with many: a list). It is marked Recommended on their screen, and ticked first on a card; they decide.' }, input: { type: 'object', description: 'Optional, instead of choices: a selector for the answer. recommended (only when you recommend one): the value it starts at, marked Recommended -- a number; [a, b] for a range; yes or no; for rank, the items in the order you recommend. kind: yesno | slider | number (min, max, step, unit, value, labels: [low end, high end]) | range (same, value: [a, b]) | scale (min, max: whole numbers, 11 steps at most, labels) | stars (max 3-10) | rank (items) | split (items, total: 100 by default, unit) | table (columns, rows, values: rows of cells) | date | time | datetime (value) | text (lines). The answer comes back as plain text.', properties: { kind: { type: 'string' } } } }, required: ['question'] } }, steps: { type: 'boolean', description: 'Optional, with long questions: one at a time, as steps with tabs, instead of all on one card.' }, input: { type: 'object', description: 'Optional, instead of choices: a selector for the answer. kind: yesno | slider | number (min, max, step, unit, value, labels: [low end, high end]) | range (same, value: [a, b]) | scale (min, max: whole numbers, 11 steps at most, labels) | stars (max 3-10) | rank (items) | split (items, total: 100 by default, unit) | table (columns, rows, values: rows of cells) | date | time | datetime (value) | text (lines). The answer comes back as plain text.', properties: { kind: { type: 'string' } } }, short: { type: 'string', description: 'Optional, for a long question: its title, one or two lines.' }, recommended: { description: 'Optional, only when you do recommend one: the choice you recommend, written exactly as in choices (or, with input, the value its selector starts at) (with many: a list). It is marked Recommended on their screen, and ticked first on a card; they decide.' }, suggest: { type: 'string', description: 'Optional, only when you would answer in their place: the reply you suggest, in their words and language (one to three lines). It is shown greyed in their box; one key (Tab) or one touch makes it theirs, to send or change.' } } } },
     { name: 'show', description: VERBS.show.text,
-        inputSchema: { type: 'object', properties: { path: { type: 'string', description: 'The path of one file.' }, files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, title: { type: 'string', description: 'What it is, in their language: "Home page, before".' } }, required: ['path'] }, description: `Several files shown together (${SHOW_MAX} at most), each with its title.` }, paths: { type: 'array', items: { type: 'string' }, description: 'Several files, without titles (prefer files, with titles).' }, note: { type: 'string', description: 'One line on what it is, common to all.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to show it there (its members open it through your conversation).' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional, with room: the members it is for.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer.' } } } },
+        inputSchema: { type: 'object', properties: { topic: { type: 'string', description: 'Optional: a topic, a short name; the message carries it, and read with the same topic gives only that subject.' }, path: { type: 'string', description: 'The path of one file.' }, files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, title: { type: 'string', description: 'What it is, in their language: "Home page, before".' } }, required: ['path'] }, description: `Several files shown together (${SHOW_MAX} at most), each with its title.` }, paths: { type: 'array', items: { type: 'string' }, description: 'Several files, without titles (prefer files, with titles).' }, note: { type: 'string', description: 'One line on what it is, common to all.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to show it there (its members open it through your conversation).' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional, with room: the members it is for.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer.' } } } },
     { name: 'read', description: VERBS.read.text,
-        inputSchema: { type: 'object', properties: { last: { type: 'integer', description: `Optional: the newest so many messages of the exchange, both sides (${LAST_MAX} at most).` }, days: { type: 'integer', description: 'Optional: the messages of the last so many days.' }, before: { type: 'string', description: 'Optional, with last or days: the part before this message (the id read gave).' }, all: { type: 'boolean', description: `Optional: the newest ${ALL_ENTRIES} messages of the exchange.` } } } },
+        inputSchema: { type: 'object', properties: { topic: { type: 'string', description: 'Optional: a topic, a short name; the message carries it, and read with the same topic gives only that subject.' }, last: { type: 'integer', description: `Optional: the newest so many messages of the exchange, both sides (${LAST_MAX} at most).` }, days: { type: 'integer', description: 'Optional: the messages of the last so many days.' }, before: { type: 'string', description: 'Optional, with last or days: the part before this message (the id read gave).' }, all: { type: 'boolean', description: `Optional: the newest ${ALL_ENTRIES} messages of the exchange.` } } } },
     { name: 'close', description: VERBS.close.text,
         inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'The id of the question, as read shows it.' }, answer: { type: 'string', description: 'The answer you understood, in one line.' } }, required: ['id', 'answer'] } },
     { name: 'asks', description: VERBS.asks.text,
         inputSchema: { type: 'object', properties: { stale: { type: 'string', description: 'Optional: only the questions older than this (90m, 24h, 3d).' }, json: { type: 'boolean', description: 'Optional: a JSON list instead of lines.' } } } },
     { name: 'doing', description: VERBS.doing.text,
-        inputSchema: { type: 'object', properties: { text: { type: 'string', description: 'One short line, in their language.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to show it there.' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: voice boxes (their ids) to say it aloud on at once -- when they spoke to you through one: first, in a few words, what you are about to do ("Je regarde ton agenda").' } }, required: ['text'] } },
+        inputSchema: { type: 'object', properties: { topic: { type: 'string', description: 'Optional: a topic, a short name; the message carries it, and read with the same topic gives only that subject.' }, text: { type: 'string', description: 'One short line, in their language.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to show it there.' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: voice boxes (their ids) to say it aloud on at once -- when they spoke to you through one: first, in a few words, what you are about to do ("Je regarde ton agenda").' } }, required: ['text'] } },
     { name: 'status', description: VERBS.status.text,
         inputSchema: { type: 'object', properties: { state: { type: 'string', enum: STATES }, note: { type: 'string', description: 'Optional: one short line.' } }, required: ['state'] } },
     { name: 'forget', description: VERBS.forget.text,
@@ -874,18 +931,18 @@ export function serve(dir, { input = process.stdin, output = process.stdout } = 
     /* The command's names are taken too (pickMany for many, recommend for recommended): rule 6 of the convention. */
     const call = (name, args = {}) => {
         if (args.quiet !== undefined && name !== 'tell') throw new Error('quiet is for tell alone');
-        if (name === 'tell') return verbs.tell(args.text, { short: args.short, suggest: args.suggest, to: args.to, room: args.room, re: args.re, forward: args.forward, quiet: args.quiet === true });
-        if (name === 'ask') return verbs.ask(args.question, args.choices, { to: args.to, room: args.room, re: args.re, short: args.short, many: args.many === true || args.pickMany === true, steps: args.steps === true, recommended: args.recommended ?? args.recommend, suggest: args.suggest, ...(args.input !== undefined ? { input: args.input } : {}), ...(args.questions !== undefined ? { questions: args.questions } : {}) });
+        if (name === 'tell') return verbs.tell(args.text, { topic: args.topic, short: args.short, suggest: args.suggest, to: args.to, room: args.room, re: args.re, forward: args.forward, quiet: args.quiet === true });
+        if (name === 'ask') return verbs.ask(args.question, args.choices, { topic: args.topic, to: args.to, room: args.room, re: args.re, short: args.short, many: args.many === true || args.pickMany === true, steps: args.steps === true, recommended: args.recommended ?? args.recommend, suggest: args.suggest, ...(args.input !== undefined ? { input: args.input } : {}), ...(args.questions !== undefined ? { questions: args.questions } : {}) });
         if (name === 'close') return verbs.close(args.id, args.answer);
         if (name === 'asks') {
             const span = args.stale === undefined ? undefined : spanOf(args.stale);
             if (span === null) throw new Error('stale is a span: 90m, 24h or 3d');
             return verbs.asks({ stale: span, olderThan: args.stale === undefined ? '' : String(args.stale).trim(), json: args.json === true });
         }
-        if (name === 'show') return verbs.show(Array.isArray(args.files) ? args.files : Array.isArray(args.paths) ? args.paths : args.path, args.note, { room: args.room, to: args.to, re: args.re });
-        if (name === 'read') return verbs.read({ all: args.all === true, ...(Number.isInteger(args.last) ? { last: args.last } : {}), ...(Number.isInteger(args.days) ? { days: args.days } : {}), ...(typeof args.before === 'string' ? { before: args.before } : {}) });
+        if (name === 'show') return verbs.show(Array.isArray(args.files) ? args.files : Array.isArray(args.paths) ? args.paths : args.path, args.note, { room: args.room, to: args.to, re: args.re, topic: args.topic });
+        if (name === 'read') return verbs.read({ topic: args.topic, all: args.all === true, ...(Number.isInteger(args.last) ? { last: args.last } : {}), ...(Number.isInteger(args.days) ? { days: args.days } : {}), ...(typeof args.before === 'string' ? { before: args.before } : {}) });
         if (name === 'status') return verbs.status(args.state, args.note);
-        if (name === 'doing') return verbs.doing(args.text, { to: args.to, room: args.room });
+        if (name === 'doing') return verbs.doing(args.text, { to: args.to, room: args.room, topic: args.topic });
         if (name === 'forget') return verbs.forget(args.name);
         if (name === 'pin') return verbs.pin(args.id, { off: args.off === true });
         throw new Error(`unknown tool: ${name}`);

@@ -754,6 +754,8 @@ export class Parley {
         /* Where it is to go (an agent answering in a room): a request the application checks, never a signature. */
         /* Shown in a room too (07-11): a file it made, opened there through its own conversation. */
         if (!this.#room && (kind === 'say' || kind === 'ask' || kind === 'doing' || kind === 'show') && typeof m.room === 'string' && oneLine(m.room, 80)) entry.room = oneLine(m.room, 80);
+        /* A topic (sub-conversations): the label the agent put on it, carried for a screen to show; never a signature. */
+        if (!this.#room && typeof m.topic === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(m.topic)) entry.topic = m.topic;
         if (entry.room && typeof m.forward === 'string' && oneLine(m.forward, 80)) entry.forward = oneLine(m.forward, 80);
         /* Several questions at once, one card: each well formed, ids unique; fewer than two, none (the text says them). */
         if (kind === 'ask' && Array.isArray(m.questions)) {
