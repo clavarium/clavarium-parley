@@ -178,3 +178,28 @@ test('the person writes in a topic: the line carries it, the thread shows it, th
     assert.match(r.out, /in the topic/);
     assert.doesNotMatch(r.out, /free, no topic/);
 });
+
+test('the screen tags a message with its topic, only when the application asks (topicTags): the « All » view of a conversation', async (t) => {
+    const { fakePage } = await import('./fake-dom.mjs');
+    const { mount } = await import('../ui/parley-ui.js');
+    const { texts } = await import('../host/parley-host.mjs');
+    const leave = fakePage();
+    const root = document.createElement('div'); document.body.append(root);
+    const at = (s) => new Date(Date.UTC(2026, 11, 24, 10, 0, s)).toISOString();
+    const messages = [
+        { from: 'person', id: 'p1', at: at(0), kind: 'say', text: 'Run it again', choices: [], topic: 'release' },
+        { from: 'agent', id: 'a1', at: at(1), kind: 'say', text: 'Started', choices: [], topic: 'release' },
+        { from: 'agent', id: 'a2', at: at(2), kind: 'say', text: 'Free word', choices: [] },
+    ];
+    const settle = () => new Promise((r) => setTimeout(r, 5));
+    const tags = async (extra) => {
+        const handle = mount(root, { load: async () => ({ messages }), send: async () => {}, words: texts('en'), every: 0, touch: false, ...extra });
+        await settle(); await settle();
+        const found = root.querySelectorAll('.parley-topic-tag').map((x) => x.textContent);
+        handle.destroy();
+        return found;
+    };
+    t.after(() => leave());
+    assert.deepEqual(await tags({}), [], 'not asked: nothing added');
+    assert.deepEqual(await tags({ topicTags: true }), ['release', 'release'], 'asked: both sides, never on a free message');
+});

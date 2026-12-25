@@ -530,6 +530,7 @@ mark.parley-found[data-now="true"] { outline: 2px solid var(--parley-ask); }
 .parley-gallery-item .parley-card-about .parley-name { white-space: normal; overflow-wrap: anywhere; }
 /* ---- the name of the agent; its tool, small, in the detailed view ---- */
 .parley-tool { font-size: .9em; color: var(--parley-dim); padding: 0 .4em; border: 1px solid var(--parley-line); border-radius: 999px; }
+.parley-topic-tag { font-size: .9em; color: var(--parley-dim); padding: 0 .5em; border: 1px solid var(--parley-line); border-radius: 999px; margin-left: .4em; font-weight: 400; }
 /* ---- dictated: a small microphone on the bubble ---- */
 .parley-dictated { position: absolute; left: -1.4em; top: .5em; color: var(--parley-dim); display: inline-flex; }
 .parley-dictated .parley-sign { width: .95em; height: .95em; }

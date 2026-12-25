@@ -1057,6 +1057,8 @@ export function view(data, { words = {}, view: as = 'simple', now = Date.now(), 
             /* Said by another speaker of the person's side (a voice box, #215), by its name of the moment. */
             by: m.by && typeof m.by.name === 'string' ? cut(m.by.place ? `${m.by.name} \u00b7 ${m.by.place}` : m.by.name, 80) : '',
             byWhy: person && m.by && typeof m.by.why === 'string' ? cut(m.by.why, 120) : '',
+            /* Its topic (sub-conversations): a short label, shown only when the application asks (topicTags). */
+            topic: typeof m.topic === 'string' ? m.topic : '',
             /* Who typed it, of the person's side (16-12): named for the others only (below). */
             writer: person && !m.by && m.writer && typeof m.writer.id === 'string' && m.writer.id ? { id: m.writer.id, name: cut(String(m.writer.name || m.writer.id), 80) } : null,
             /* A voice box speaking (#215): a small speaker beside its name (03-11). */
@@ -3506,7 +3508,7 @@ export function requestBlock(list, ctx = {}) {
 
 export function mount(root, { load, send, words = {}, open, terminal, remind, view: first = 'simple', onView, every = 3000, locale,
     voice: speaking, autoSend = false, onAutoSend, autoSendMs = AUTO_SEND_MS, onAutoSendMs, stopOnSend: stopOnSendGiven, onStopOnSend, wake: wakeGiven = false, onWake, wakeEnd: wakeEndGiven = [], readAloud: readAloudGiven = false, onReadAloud, replies: ready = [], enter = 'auto', touch, attach, act,
-    markdown: rich = false, picture, diagram, highlight, agentName, agentTool, react, reactions: offered = REACTIONS, viewer: viewerGiven,
+    markdown: rich = false, topicTags = false, picture, diagram, highlight, agentName, agentTool, react, reactions: offered = REACTIONS, viewer: viewerGiven,
     secrets: liveSecrets = {}, forget,
     receivedAfter = RECEIVED_MS, noAnswerAfter = NO_ANSWER_MS, back = true, draft: draftKey = '', math: mathGiven, refs: zoneRefs,
     window: shownAtFirst, search: searchAll, side: sideGiven, card: toCard, pin: pinHook, schemes: schemesGiven,
@@ -4439,6 +4441,8 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
             if (item.name && item.tool && item.tool !== item.name) head.append(el('span', 'parley-tool', item.tool));
             /* Read aloud (16-12): where the application can speak, on what the agent said or asked -- after its name, before its time (hidden until hover), so it stays in place. */
             if (typeof voice?.speak === 'function' && ['say', 'ask'].includes(item.kind) && item.id && (item.text ?? '').trim()) head.append(speakerFor(item));
+            /* Its topic (sub-conversations), when the application shows every topic together: a small tag. */
+            if (topicTags && item.topic) head.append(el('span', 'parley-topic-tag', item.topic));
             if (item.time) head.append(time(item.trail ? `${item.time} - ${item.trail.label}` : item.time, item.when));
             bubble.append(head);
             /* React to it: a button that shows on hover (a right click too); on a touch screen, a short tap on the message shows it a few seconds, in its corner. */
@@ -4450,7 +4454,7 @@ export function mount(root, { load, send, words = {}, open, terminal, remind, vi
                 bubble.append(r);
             }
         } else {
-            if (item.name) { const who = el('p', 'parley-who-person'); if (item.look) who.append(lookSign(item.look)); who.append(item.name); bubble.append(who); }
+            if (item.name || (topicTags && item.topic)) { const who = el('p', 'parley-who-person'); if (item.name) { if (item.look) who.append(lookSign(item.look)); who.append(item.name); } if (topicTags && item.topic) who.append(el('span', 'parley-topic-tag', item.topic)); bubble.append(who); }
             /* Its pin, on a line of its own: the name above may be left out when the same one speaks again. */
             if (item.pinned) { const line = el('p', 'parley-pinned-person'); line.append(pinMark(item, bubble)); bubble.append(line); }
         }
