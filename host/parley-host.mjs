@@ -82,7 +82,7 @@ export const REACTIONS = Object.freeze([
     { id: 'stop', wakes: 'now' }, { id: 'redo', wakes: true }, { id: 'later', wakes: false }, { id: 'love', wakes: false },
 ].map(Object.freeze));
 const REACTION_ID = /^[a-z][a-z0-9-]{0,29}$/;
-const KINDS = ['say', 'ask', 'show', 'status', 'doing', 'close', 'pin'];
+const KINDS = ['say', 'ask', 'show', 'status', 'doing', 'close', 'pin', 'retag'];
 /* PINNED MESSAGES: a decision, a rule, a link, kept at the top of the chat and read again by the
    agent after a restart. Either side pins any message of the exchange; so many stand at most, the
    oldest leaving for a new one. */
@@ -451,7 +451,7 @@ const kindOf = (m) => (KINDS.includes(m.kind) ? m.kind : 'say');
 const personMessage = (m) => typeof m.reaction !== 'string' && typeof m.pin !== 'string';
 /* What the thread counts as messages in some lines (as #agentLine and #personLine take them), and
    what the agent's `parley read` counts as entries. */
-const messagesIn = (from, to) => from.filter((m) => m && !['close', 'pin', 'status', 'doing'].includes(kindOf(m))).length + to.filter((m) => m && personMessage(m)).length;
+const messagesIn = (from, to) => from.filter((m) => m && !['close', 'pin', 'status', 'doing', 'retag'].includes(kindOf(m))).length + to.filter((m) => m && personMessage(m)).length;
 const entriesIn = (from, to) => from.filter((m) => m && ['say', 'ask', 'show', 'close'].includes(m.kind)).length + to.filter(Boolean).length;
 /* WHAT A VOLUME HANDS ON: a thread read from a volume onwards, without those before it, must still
    know what they left standing -- the questions still open (and the reaction on each), the pins
@@ -489,7 +489,7 @@ function carryOf(prev, from, to, fromBase, toBase) {
     for (const x of [step, state]) if (x) keepA.set(x.i, x);
     /* The pins, replayed as pinsOf does; a pin of a message not there (yet) is carried too. */
     const byId = new Map();
-    for (const x of A) if (!['close', 'pin', 'status', 'doing'].includes(kindOf(x.m))) byId.set(String(x.m.id ?? ''), { side: 'from', x });
+    for (const x of A) if (!['close', 'pin', 'status', 'doing', 'retag'].includes(kindOf(x.m))) byId.set(String(x.m.id ?? ''), { side: 'from', x });
     for (const x of P) if (personMessage(x.m)) byId.set(String(x.m.id ?? ''), { side: 'to', x });
     const puts = [
         ...P.filter((x) => typeof x.m.reaction !== 'string' && typeof x.m.pin === 'string').map((x) => ({ x, side: 'to', to: x.m.pin, at: String(x.m.at ?? ''), removed: x.m.removed === true })),
@@ -626,7 +626,7 @@ function built(fromGen, toGen, look, from = { v0: 0, fromBase: 0, toBase: 0, U: 
         readText: null, readCount: 0, reachTop: [], reachAt: [], B: 0,
         /* The messages in their order, each { from, m (as built), at, i (its line), e (as handed over) }. */
         order: [], messages: [], dirty: true, byId: new Map(), asks: [], persons: [], byLine: [],
-        steps: [], lastStep: undefined, lastStatus: undefined, closeLines: [], closes: new Map(), answered: new Set(),
+        steps: [], lastStep: undefined, lastStatus: undefined, closeLines: [], closes: new Map(), retags: new Map(), retagLines: [], byPerson: new Map(), answered: new Set(),
         reactions: new Map(), reactionLine: new Map(), puts: { person: [], agent: [] }, putTo: new Set(), pins: [], pinsDirty: true,
         shown: [], shownPaths: new Set(), cites: [], citeOf: new Map(), citeGone: new Set([CITED_BEFORE]), files: [],
     };
@@ -646,13 +646,17 @@ function cur(s, x) {
         const r = s.reactions.get(x.m.id);
         const c = x.m.kind === 'ask' ? s.closes.get(x.m.id) : undefined;
         e = r || c ? { ...x.m, ...(r ? { reaction: r } : {}), ...(c ? { closed: c } : {}) } : x.m;
-    } else e = { ...x.m, seen: x.seen, ...(x.seen && x.seenAt ? { seenAt: x.seenAt } : {}), ...x.more };
+    } else {
+        /* Filed by the AI (a retag event): the label only; a topic the person chose stays theirs. */
+        const filed = x.more.topic === undefined ? s.retags.get(x.m.id) : undefined;
+        e = { ...x.m, seen: x.seen, ...(x.seen && x.seenAt ? { seenAt: x.seenAt } : {}), ...x.more, ...(filed ? { topic: filed, topicBy: 'ai' } : {}) };
+    }
     s.place.set(e, x.i);
     x.e = e;
     return e;
 }
 /* The agent's messages of an id, to be made again (a reaction or a close put on them, or taken away). */
-function touch(s, id) { for (const x of s.byId.get(id) ?? []) { x.e = null; s.dirty = true; } }
+function touch(s, id) { for (const x of s.byId.get(id) ?? []) { x.e = null; s.dirty = true; } const p = s.byPerson.get(id); if (p) { p.e = null; s.dirty = true; } }
 /* Where a new item goes in a list sorted by time (`at`, compared as the list was sorted): after
    those of the same time, unless `before(y)` says it goes before y -- what one stable sort of the
    whole list would have done. */
@@ -783,6 +787,8 @@ export class Parley {
         if (kind === 'doing') { entry.text = oneLine(m.text, 200); entry.state = 'working'; }
         if (kind === 'close') { entry.text = oneLine(m.text, 500); entry.answers = oneLine(m.answers, 100); }
         if (kind === 'pin') { entry.text = ''; entry.pin = oneLine(m.pin, 100); if (m.removed === true) entry.removed = true; }
+        /* RETAG: the AI files a message of the person under a topic (topic absent: back in « All »); an event, not a message. */
+        if (kind === 'retag') { entry.text = ''; entry.retag = oneLine(m.retag, 100); entry.by = 'ai'; }
         return entry;
     }
 
@@ -933,7 +939,7 @@ export class Parley {
         const after = s.lastStep?.kind === 'doing' && last?.state !== 'working';
         const fromN = s.fromBase + s.fromN, toN = s.toBase + s.toN;
         return {
-            messages: s.messages, steps: s.steps, pins: [...s.pins], place: s.place, closeLines: s.closeLines,
+            messages: s.messages, steps: s.steps, pins: [...s.pins], place: s.place, closeLines: s.closeLines, retagLines: s.retagLines,
             read: Math.min(s.readCount, toN), unread: Math.max(0, toN - s.readCount), fromN, toN, toRaw: to.list,
             v0: s.v0, U: s.U, fromBase: s.fromBase, toBase: s.toBase, vols,
             open: s.asks.filter((x) => !s.answered.has(x.m.id) && !s.closes.has(x.m.id)).map((x) => cur(s, x)),
@@ -1187,6 +1193,7 @@ export class Parley {
         const e = this.#fromAgent(m);
         s.place.set(e, i);
         if (e.kind === 'close') { if (!ghost) s.closeLines.push(e); s.closes.set(e.answers, { text: e.text, at: e.at }); touch(s, e.answers); return; }
+        if (e.kind === 'retag') { if (this.#room || !e.retag) return; s.retags.set(e.retag, e.topic ?? null); if (!ghost) s.retagLines.push(e); touch(s, e.retag); return; }
         if (e.kind === 'pin') { s.puts.agent.push({ by: 'agent', to: e.pin, at: e.at, removed: e.removed === true }); s.putTo.add(e.pin); s.pinsDirty = true; return; }
         if (STEP.has(e.kind)) { if (!ghost) s.steps.push(e); s.lastStep = e; if (e.kind === 'status') s.lastStatus = e; return; }
         const x = { from: 'agent', m: e, at: e.at, i, e: null };
@@ -1234,7 +1241,7 @@ export class Parley {
         };
         x.at = x.m.at;
         if (ghost) { s.ghostById.set(x.m.id, x.m); return; }
-        s.persons.push(x); s.byLine[i - s.toBase] = x;
+        s.persons.push(x); s.byLine[i - s.toBase] = x; s.byPerson.set(x.m.id, x);
         if (x.more.answers) s.answered.add(x.more.answers);
         if (bulk) s.order.push(x); else { insertAt(s.order, x, () => false); s.dirty = true; if (s.putTo.has(x.m.id)) s.pinsDirty = true; }
     }
@@ -1304,11 +1311,12 @@ export class Parley {
             const [a, p, r] = [Number(was[1]), Number(was[2]), Number(was[3])];
             const touched = new Set([
                 ...t.closeLines.filter((m) => t.place.get(m) >= a).map((m) => m.answers),
+                ...t.retagLines.filter((m) => t.place.get(m) >= a).map((m) => m.retag),
                 ...t.toRaw.slice(p - t.toBase).filter((m) => m && typeof m.reaction === 'string' && typeof m.to === 'string').map((m) => m.to),
             ]);
             const changed = (m) => {
                 const at = t.place.get(m);
-                if (m.from === 'person') return at >= p || (at >= r && at < t.read);
+                if (m.from === 'person') return at >= p || (at >= r && at < t.read) || touched.has(m.id);
                 return at >= a || touched.has(m.id);
             };
             const tail = tail2();

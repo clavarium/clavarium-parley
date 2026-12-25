@@ -65,6 +65,7 @@ export const GUIDE = `How to work with the person through Parley
    One topic = one label (parley tell --topic NAME, also ask, doing, show); read only yours with parley read --topic NAME.
    You decide whether a sub-agent helps on a topic; if not, do it yourself. Isolation is only a convention (same rights).
    parley topic NAME --mission "one sentence"; parley topics lists them.
+   If a message of the person clearly concerns an open topic, file it with retag; if you hesitate, leave it in All.
 
 What their screen shows (more: parley tell --help, parley ask --help, parley show --help):
 
@@ -351,6 +352,12 @@ export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () =
         else if (verb === 'close') said = verbs.close(plain[0], text(plain.slice(1).join(' ')));
         else if (verb === 'doing') said = verbs.doing(text(plain.join(' ')), { to, room, topic });
         else if (verb === 'forget') said = verbs.forget(plain[0]);
+        else if (verb === 'retag') {
+            if (plain.length !== 1) return refused(verb, 'parley retag MESSAGE_ID --topic NAME | --none');
+            if (opts['--none'] === true && opts['--topic'] !== undefined && opts['--topic'] !== '-') return refused(verb, '--topic NAME or --none, not both');
+            if (opts['--none'] !== true && opts['--topic'] === undefined) return refused(verb, 'give --topic NAME, or --none to put it back in All');
+            said = verbs.retag(plain[0], opts['--none'] === true ? '-' : opts['--topic']);
+        }
         else if (verb === 'pin') { if (plain.length !== 1) return refused(verb, 'parley pin ID [--off]: the id of one message, as read shows it'); said = verbs.pin(plain[0], { off: opts['--off'] === true }); }
         else if (verb === 'show') { const { files, note } = showing(plain, cwd); said = verbs.show(files.length === 1 && !files[0].title ? files[0].path : files, note, { from: cwd, room, to, re, topic }); }
         else said = verbs.status(plain[0], plain.slice(1).join(' '));

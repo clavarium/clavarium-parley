@@ -59,7 +59,7 @@ test('--help never acts: after any verb, anywhere before --, -h too, and "parley
 
 test('one text per verb: the MCP description is its text, in its help; every option the command takes is in its help, its tool, and the parser', () => {
     /* The command's option -> the MCP tool's property. */
-    const MCP = { '--pick-many': 'many', '--choice': 'choices', '--recommend': 'recommended', '--group': 'questions', '--off': 'off', '--all': 'all' };
+    const MCP = { '--pick-many': 'many', '--choice': 'choices', '--recommend': 'recommended', '--group': 'questions', '--off': 'off', '--all': 'all', '--none': 'topic' };
     const prop = (o) => MCP[o] ?? o.slice(2).replace(/-(.)/g, (_, c) => c.toUpperCase());
     for (const tool of TOOLS) {
         assert.ok(VERBS[tool.name], tool.name);
