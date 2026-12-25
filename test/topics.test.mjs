@@ -164,3 +164,17 @@ test('the MCP read gives the same reminder line', (t) => {
         assert.match(bridge(join(cwd, '.parley')).read({}), LINE);
     });
 });
+
+test('the person writes in a topic: the line carries it, the thread shows it, the agent reads it with that topic only', (t) => {
+    const cwd = home(t);
+    const p = new Parley(join(cwd, '.parley'));
+    p.say('in the topic', undefined, [], { topic: 'billing' });
+    p.say('free, no topic');
+    const lines = readFileSync(join(cwd, '.parley', 'to-agent.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(lines.map((l) => l.topic), ['billing', undefined]);
+    assert.deepEqual(p.read().messages.filter((m) => m.from === 'person').map((m) => m.topic), ['billing', undefined]);
+    assert.throws(() => p.say('x', undefined, [], { topic: 'not ok/..' }), RangeError);
+    const r = go(cwd, ['read', '--all', '--topic', 'billing']);
+    assert.match(r.out, /in the topic/);
+    assert.doesNotMatch(r.out, /free, no topic/);
+});

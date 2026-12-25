@@ -1229,7 +1229,7 @@ export class Parley {
         const x = {
             from: 'person', i, e: null, seen, seenAt: seen ? seenAtOf(s, i) : null,
             m: { from: 'person', id: String(m.id ?? ''), at: String(m.at ?? ''), kind: 'say', text: this.#named(clean(m.text)), choices: [] },
-            more: { ...(m.answers ? { answers: String(m.answers), question: oneLine(m.question, 300) } : {}), ...(m.answers && Array.isArray(m.picked) ? { picked: m.picked.slice(0, 8).map((y) => oneLine(y, 200)).filter(Boolean) } : {}),
+            more: { ...(typeof m.topic === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(m.topic) ? { topic: m.topic } : {}), ...(m.answers ? { answers: String(m.answers), question: oneLine(m.question, 300) } : {}), ...(m.answers && Array.isArray(m.picked) ? { picked: m.picked.slice(0, 8).map((y) => oneLine(y, 200)).filter(Boolean) } : {}),
                 ...(m.answers && Array.isArray(m.replies) ? { replies: m.replies.slice(0, GROUP_MAX).filter((r) => r && typeof r === 'object' && typeof r.id === 'string').map((r) => ({ id: oneLine(r.id, 30), ...(oneLine(r.label, 40) ? { label: oneLine(r.label, 40) } : {}), ...(Array.isArray(r.picked) ? { picked: r.picked.slice(0, 8).map((y) => oneLine(y, 200)).filter(Boolean) } : { text: clean(r.text).slice(0, 2000) }) })) } : {}), ...(m.re ? { re: String(m.re), quote: oneLine(m.quote, 300) } : {}), ...(Array.isArray(m.files) && m.files.length ? { files: this.#files(m.files) } : {}), ...(m.via === 'voice' ? { via: 'voice' } : {}), ...(aboutOf(m.about) ? { about: aboutOf(m.about) } : {}), ...(byOf(m.by) ? { by: byOf(m.by) } : {}), ...(writerOf(m.writer) ? { writer: writerOf(m.writer) } : {}), ...(m.room && typeof m.room === 'object' && oneLine(m.room.id, 80) ? { room: { id: oneLine(m.room.id, 80), name: oneLine(m.room.name, 60), ...(oneLine(m.room.message, 80) ? { message: oneLine(m.room.message, 80) } : {}) } } : {}) },
         };
         x.at = x.m.at;
@@ -1458,7 +1458,7 @@ export class Parley {
         return lines;
     }
 
-    say(text, answers, files = [], { via, picked, replies, about, by, room, aloud, writer, converse, cut } = {}) {
+    say(text, answers, files = [], { via, picked, replies, about, by, room, aloud, writer, converse, cut, topic } = {}) {
         const given = Array.isArray(files) ? files : [];
         if (given.length > FILES_MAX) throw new RangeError(`${FILES_MAX} files at most in one message.`);
         const attached = given.map((f) => ({ path: oneLine(f?.path, 1000), name: oneLine(f?.name, 200), size: Number.isInteger(f?.size) && f.size >= 0 ? f.size : undefined, note: oneLine(f?.note, NOTE_MAX) }));
@@ -1512,6 +1512,11 @@ export class Parley {
         if (writerOf(writer)) entry.writer = writerOf(writer);
         /* Said in a room (#215): which one, and its id there (what an answer in the room is linked to). */
         if (room && typeof room === 'object' && oneLine(room.id, 80) && oneLine(room.name, 60)) entry.room = { id: oneLine(room.id, 80), name: oneLine(room.name, 60), ...(oneLine(room.message, 80) ? { message: oneLine(room.message, 80) } : {}) };
+        /* Written in a topic (sub-conversations): the same short plain label as the agent's; free messages carry none. */
+        if (topic !== undefined && topic !== null && topic !== '') {
+            if (typeof topic !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(topic)) throw new RangeError('A topic is a short name: letters, digits, . _ - (40 characters at most, no spaces).');
+            entry.topic = topic;
+        }
         const tapped = aboutOf(about);
         if (tapped) entry.about = tapped;
         if (attached.length) entry.files = attached.map((f) => ({ path: f.path, name: f.name || f.path.split('/').pop(), ...(f.size === undefined ? {} : { size: f.size }), ...(f.note ? { note: f.note } : {}) }));
