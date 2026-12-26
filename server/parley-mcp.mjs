@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.17.129-next.4';
+export const VERSION = '0.17.129-next.5';
 /* A message may be long: the screen folds it, and shows its short version first. */
 export const TEXT_MAX = 16000;
 /* Its short version: a title of one or two lines. */
@@ -826,7 +826,11 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             const cardTopic = (m) => (typeof m.answers === 'string' ? allOf(OUT_NAME).find((c) => c && c.id === m.answers)?.topic : undefined);
             const unfiled = (m) => !!refiled && !m.room && !m.reaction && typeof m.pin !== 'string' && !m.topic && !refiled.get(m.id) && !(m.answers && cardTopic(m)) && typeof m.id === 'string' && m.id !== '';
             const filing = (m) => (unfiled(m) ? `\n  (not filed: open topics: ${openNames.slice(0, 8).join(', ')}; file it with parley retag ${shownId(m.id)} --topic NAME, or leave it -- when in doubt, leave it)` : '');
-            return `${fresh.map((m) => `${shownId(m.id) ? `[${shownId(m.id)}] ` : ''}${said(m)}${filing(m)}`).join('\n')}${fresh.some((m) => m.room) ? roomsHint() : fresh.some(isBox) ? boxes() : ''}${pending}${next}`;
+            /* A message of the person filed in a topic NAME (at once, by a retag, or an answer to one of its cards): answer with that topic only. */
+            const refiledAll = retagged();
+            const inTopic = (m) => (m.room || m.reaction || typeof m.pin === 'string' ? null : (m.topic ?? refiledAll.get(m.id) ?? ((typeof m.answers === 'string' && cardTopic(m)) || null)));
+            const topicLine = (m) => { const n = inTopic(m); return typeof n === 'string' && n ? `\n  (topic ${n}: answer with this topic only; if you need another topic, say so and ask)` : ''; };
+            return `${fresh.map((m) => `${shownId(m.id) ? `[${shownId(m.id)}] ` : ''}${said(m)}${filing(m)}${topicLine(m)}`).join('\n')}${fresh.some((m) => m.room) ? roomsHint() : fresh.some(isBox) ? boxes() : ''}${pending}${next}`;
         },
     };
 }

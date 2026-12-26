@@ -315,3 +315,19 @@ test('a message already filed by a retag is not mentioned', (t) => {
     assert.equal(go(cwd, ['retag', 'eeeeeeee', '--topic', 'billing']).code, 0);
     assert.doesNotMatch(go(cwd, ['read']).out, /not filed/);
 });
+
+test('read says, under a message filed in a topic, to answer with that topic only; nothing without topics', (t) => {
+    const cwd = home(t);
+    person(cwd, { id: 'ffffffff66666666', text: 'plain' });
+    assert.doesNotMatch(go(cwd, ['read']).out, /answer with this topic only/, 'no topic: no line');
+    go(cwd, ['topic', 'billing', '--mission', 'invoices']);
+    go(cwd, ['topic', 'travel', '--mission', 'the trip']);
+    person(cwd, { id: 'gggggggg77777777', text: 'filed at once', topic: 'travel' });
+    person(cwd, { id: 'hhhhhhhh88888888', text: 'left in all' });
+    person(cwd, { id: 'iiiiiiii99999999', text: 'filed later' });
+    assert.equal(go(cwd, ['retag', 'iiiiiiii', '--topic', 'billing']).code, 0);
+    const r = go(cwd, ['read']);
+    assert.match(r.out, /filed at once\n  \(topic travel: answer with this topic only; if you need another topic, say so and ask\)/);
+    assert.match(r.out, /filed later\n  \(topic billing: answer with this topic only; if you need another topic, say so and ask\)/);
+    assert.equal((r.out.match(/answer with this topic only/g) || []).length, 2, 'none under the message left in All');
+});

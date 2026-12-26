@@ -64,6 +64,8 @@ export const GUIDE = `How to work with the person through Parley
 7. Several subjects in one conversation: topics.
    One topic = one label (parley tell --topic NAME, also ask, doing, show); read only yours with parley read --topic NAME.
    You decide whether a sub-agent helps on a topic; if not, do it yourself. Isolation is only a convention (same rights).
+   When a message of the person is filed in a topic, answer with that topic ONLY: nothing of another topic in the answer. If you need another topic, say so and ask first. Take care with first names and names that several topics share: that is where answers leaked between topics.
+   parley read says under such a message: (topic NAME: answer with this topic only; if you need another topic, say so and ask).
    parley topic NAME --mission "one sentence"; parley topics lists them.
    While a topic is open, every tell, ask, show and doing MUST say where it goes: --topic NAME, or --topic - for no topic; otherwise it is refused and nothing is sent. (status and read need none.) With no open topic, nothing changes.
    If a message of the person clearly concerns an open topic, file it with retag; if you hesitate, leave it in All.
