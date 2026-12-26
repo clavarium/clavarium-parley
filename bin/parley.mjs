@@ -65,7 +65,9 @@ export const GUIDE = `How to work with the person through Parley
    One topic = one label (parley tell --topic NAME, also ask, doing, show); read only yours with parley read --topic NAME.
    You decide whether a sub-agent helps on a topic; if not, do it yourself. Isolation is only a convention (same rights).
    parley topic NAME --mission "one sentence"; parley topics lists them.
+   While a topic is open, every tell, ask, show and doing MUST say where it goes: --topic NAME, or --topic - for no topic; otherwise it is refused and nothing is sent. (status and read need none.) With no open topic, nothing changes.
    If a message of the person clearly concerns an open topic, file it with retag; if you hesitate, leave it in All.
+   parley read says "not filed" under a message left in All while topics are open: file it with parley retag ID --topic NAME, or leave it (in doubt, leave it).
    A topic no longer useful: close it yourself only when it is clearly and obviously finished; otherwise propose it with a parley ask card. Either way tell the person in one line. Close: parley topic NAME --close.
 
 What their screen shows (more: parley tell --help, parley ask --help, parley show --help):

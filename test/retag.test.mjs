@@ -43,7 +43,7 @@ test('retag: an append-only event on the agent side; the person\'s line and text
 
 test('retag refuses a message of the AI, an unknown id, an unknown or closed topic, a topic the person chose; nothing is written', (t) => {
     const cwd = setup(t);
-    go(cwd, ['tell', 'my own words']);
+    go(cwd, ['tell', '--topic', '-', 'my own words']);
     const mine = lines(cwd, 'from-agent.jsonl').find((m) => m.kind === 'say');
     const size = readFileSync(file(cwd, 'from-agent.jsonl'), 'utf8');
     for (const args of [['retag', mine.id, '--topic', 'billing'], ['retag', 'nope-nope-nope', '--topic', 'billing'], ['retag', P1, '--topic', 'ghost'], ['retag', P1, '--topic', 'old'], ['retag', P2, '--topic', 'billing']]) {

@@ -234,3 +234,84 @@ test('closing a topic dates it (closedAt, ISO); opening it again clears the date
     go(cwd, ['topic', 'old', '--mission', 'Done long ago']);
     assert.deepEqual(list()[0], { name: 'old', mission: 'Done long ago', closed: true });
 });
+
+/* An open topic makes the choice compulsory (27-12): where the message goes, or no topic, said out loud. */
+const stdout = (cwd) => readFileSync(join(cwd, '.parley', 'from-agent.jsonl'), 'utf8').trim();
+const MESSAGES = (cwd) => [['tell', 'hello'], ['ask', 'Which?', 'A', 'B'], ['doing', 'running'], ['show', join(cwd, 'a.txt')]];
+
+test('with an open topic, tell, ask, show and doing without a topic are refused and nothing is sent', (t) => {
+    const cwd = home(t);
+    writeFileSync(join(cwd, 'a.txt'), 'x');
+    go(cwd, ['topic', 'billing', '--mission', 'invoices']);
+    go(cwd, ['topic', 'travel', '--mission', 'the trip']);
+    const before = stdout(cwd);
+    for (const [verb, ...rest] of MESSAGES(cwd)) {
+        const r = go(cwd, [verb, ...rest]);
+        assert.equal(r.code, 1, `${verb} should be refused`);
+        assert.match(r.err, /billing, travel/, verb);
+        assert.match(r.err, /--topic NAME/, verb);
+        assert.match(r.err, /--topic -/, verb);
+    }
+    assert.equal(stdout(cwd), before, 'nothing was posted');
+});
+
+test('with an open topic, --topic NAME passes, and so does --topic - (no topic, said out loud)', (t) => {
+    const cwd = home(t);
+    writeFileSync(join(cwd, 'a.txt'), 'x');
+    go(cwd, ['topic', 'billing', '--mission', 'invoices']);
+    for (const [verb, ...rest] of MESSAGES(cwd)) {
+        assert.equal(go(cwd, [verb, '--topic', 'billing', ...rest]).code, 0, `${verb} --topic billing`);
+        assert.equal(go(cwd, [verb, '--topic', '-', ...rest]).code, 0, `${verb} --topic -`);
+    }
+    const posted = out(cwd).filter((m) => ['say', 'ask', 'doing', 'show'].includes(m.kind));
+    assert.deepEqual(posted.map((m) => m.topic), ['billing', undefined, 'billing', undefined, 'billing', undefined, 'billing', undefined]);
+});
+
+test('status and read need no topic even when one is open', (t) => {
+    const cwd = home(t);
+    go(cwd, ['topic', 'billing', '--mission', 'invoices']);
+    const r = go(cwd, ['status', 'working']);
+    assert.equal(r.code, 0, r.err);
+    assert.equal(go(cwd, ['read']).code, 0);
+    assert.equal(go(cwd, ['read', '--topic', 'billing']).code, 0);
+});
+
+test('without an open topic nothing changes: no topic declared, or all closed', (t) => {
+    const cwd = home(t);
+    assert.equal(go(cwd, ['tell', 'one']).code, 0);
+    go(cwd, ['topic', 'old', '--mission', 'done']);
+    go(cwd, ['topic', 'old', '--close']);
+    for (const [verb, ...rest] of [['tell', 'two'], ['doing', 'x'], ['ask', 'Q?', 'A', 'B']]) assert.equal(go(cwd, [verb, ...rest]).code, 0, verb);
+});
+
+test('a room message needs no topic (topics are of the own thread)', (t) => {
+    const cwd = home(t);
+    go(cwd, ['topic', 'billing', '--mission', 'invoices']);
+    const r = go(cwd, ['tell', '--room', 'nope', 'x']);
+    assert.doesNotMatch(r.err, /Open topics|topics are open/);
+});
+
+test('read says a message left in All is not filed when a topic is open, and says nothing otherwise', (t) => {
+    const cwd = home(t);
+    person(cwd, { id: 'aaaaaaaa11111111', text: 'first' });
+    let r = go(cwd, ['read']);
+    assert.doesNotMatch(r.out, /not filed/, 'no topic open: no mention');
+    go(cwd, ['topic', 'billing', '--mission', 'invoices']);
+    go(cwd, ['topic', 'travel', '--mission', 'the trip']);
+    person(cwd, { id: 'bbbbbbbb22222222', text: 'second' });
+    person(cwd, { id: 'cccccccc33333333', text: 'third', topic: 'travel' });
+    r = go(cwd, ['read']);
+    assert.match(r.out, /second[\s\S]*not filed: open topics: billing, travel; file it with parley retag bbbbbbbb --topic NAME, or leave it/);
+    assert.equal((r.out.match(/not filed/g) || []).length, 1, 'only the message in All');
+    go(cwd, ['topic', 'billing', '--close']); go(cwd, ['topic', 'travel', '--close']);
+    person(cwd, { id: 'dddddddd44444444', text: 'fourth' });
+    assert.doesNotMatch(go(cwd, ['read']).out, /not filed/, 'all closed: no mention');
+});
+
+test('a message already filed by a retag is not mentioned', (t) => {
+    const cwd = home(t);
+    go(cwd, ['topic', 'billing', '--mission', 'invoices']);
+    person(cwd, { id: 'eeeeeeee55555555', text: 'fifth' });
+    assert.equal(go(cwd, ['retag', 'eeeeeeee', '--topic', 'billing']).code, 0);
+    assert.doesNotMatch(go(cwd, ['read']).out, /not filed/);
+});
