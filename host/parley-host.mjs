@@ -196,10 +196,14 @@ const NOT_SHOWN = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F​-‏‪-‮⁠-⁤
 export const clean = (text, max = TEXT_MAX) => String(text ?? '').replace(/\r/g, '').replace(NOT_SHOWN, '').slice(0, max);
 const oneLine = (text, max) => clean(text, max).replace(/\s+/g, ' ').trim();
 /* TAGS (26-12): up to five short names on a line, either side; an older line with only topic reads as tags:[topic]. { tags, topic: the first }, or nothing. */
-const TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+/* A tag name (27-12): letters of any language (accents too), digits, . _ - ; 40 characters at most, no space; kept in NFC form;
+   never a control or invisible character. Same rule as server/parley-mcp.mjs. */
+const TAG_RE = /^[\p{L}\p{N}][\p{L}\p{N}\p{M}._-]{0,39}$/u;
+const TAG_HIDDEN = /[\u034F\u115F\u1160\u17B4\u17B5\u3164\uFFA0\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u;
+export const tagClean = (x) => { const name = typeof x === 'string' ? x.normalize('NFC') : ''; return TAG_RE.test(name) && !TAG_HIDDEN.test(name) ? name : undefined; };
 const labelsOf = (m) => {
-    const list = Array.isArray(m?.tags) ? m.tags.filter((x) => typeof x === 'string' && TAG_RE.test(x)).slice(0, 5) : typeof m?.topic === 'string' && TAG_RE.test(m.topic) ? [m.topic] : [];
-    return list.length ? { tags: [...new Set(list)], topic: list[0] } : {};
+    const one = new Set(), list = (Array.isArray(m?.tags) ? m.tags.map(tagClean).filter(Boolean) : tagClean(m?.topic) ? [tagClean(m.topic)] : []).filter((x) => { const k = x.toLowerCase(); if (one.has(k)) return false; one.add(k); return true; }).slice(0, 5);
+    return list.length ? { tags: list, topic: list[0] } : {};
 };
 /* What a message is about, when the person tapped it on the screen: a person
    of a family, a zone of a picture. Its label, the application's ref as it was
@@ -1528,8 +1532,8 @@ export class Parley {
         if (room && typeof room === 'object' && oneLine(room.id, 80) && oneLine(room.name, 60)) entry.room = { id: oneLine(room.id, 80), name: oneLine(room.name, 60), ...(oneLine(room.message, 80) ? { message: oneLine(room.message, 80) } : {}) };
         /* Written in a topic (sub-conversations): the same short plain label as the agent's; free messages carry none. */
         if (topic !== undefined && topic !== null && topic !== '') {
-            if (typeof topic !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(topic)) throw new RangeError('A topic is a short name: letters, digits, . _ - (40 characters at most, no spaces).');
-            entry.topic = topic;
+            if (!tagClean(topic)) throw new RangeError('A topic is a short name: letters (accents too), digits, . _ - (40 characters at most, no spaces).');
+            entry.topic = tagClean(topic);
         }
         const tapped = aboutOf(about);
         if (tapped) entry.about = tapped;

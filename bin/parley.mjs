@@ -62,7 +62,7 @@ export const GUIDE = `How to work with the person through Parley
    Every command: parley --help
 
 7. Several subjects in one conversation: tags (optional, off by default).
-   A tag is a short label on a message: parley tell --tag NAME, again for each (5 at most; also ask, doing, show; --topic NAME is the same). A new name makes a new tag, nothing to declare. Read only one with parley read --tag NAME.
+   A tag is a short label on a message: parley tell --tag NAME, again for each (5 at most; also ask, doing, show; --topic NAME is the same). A new name makes a new tag, nothing to declare. A name: letters (accents too), digits, . _ - ; 40 characters at most, no space; upper and lower case are the same tag. Read only one with parley read --tag NAME.
    Sorting is OPTIONAL: nothing is asked of you until it is on (parley tags says where it stands, and the tags in use). When several subjects mix, propose it with a parley ask card; if they agree: parley tags on (off again: parley tags off). Never turn it on alone.
    While it is on, every tell, ask, show and doing MUST say where it goes: --tag NAME (again for each), or --tag - for no tag; otherwise it is refused and nothing is sent. (status and read need none.)
    While it is on, parley read says under a message with tags: read the tags of the message you answer with parley read --tag NAME; bring nothing from another tag without saying so. Take care with first names and names that several tags share: that is where answers leaked between subjects.

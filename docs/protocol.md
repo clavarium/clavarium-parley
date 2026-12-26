@@ -83,7 +83,7 @@ input with `-`. Exit codes of the command: 0 done, 1 refused, 2 no folder,
 ## Tags, and sorting that is optional (26-12)
 
 A message of either side may carry `tags: ["A","B"]`: one to five short names
-(`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`), made on the fly, nothing to declare. The
+(`^[\p{L}\p{N}][\p{L}\p{N}\p{M}._-]{0,39}$` with the `u` flag: letters of any language, accents too, digits, `.` `_` `-`; no space, no control or invisible character; kept in NFC form; two names that differ only by case are one tag), made on the fly, nothing to declare. The
 command: `--tag NAME`, again for each, on `tell`, `ask`, `show`, `doing`; the
 posted line also carries `topic`, the first tag, for a screen that only knows
 topics. `--topic NAME` is the same as `--tag NAME`. An older line with only

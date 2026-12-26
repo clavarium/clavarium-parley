@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.17.129-next.6';
+export const VERSION = '0.17.129-next.7';
 /* A message may be long: the screen folds it, and shows its short version first. */
 export const TEXT_MAX = 16000;
 /* Its short version: a title of one or two lines. */
@@ -244,25 +244,32 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
     const TOPICS = join(dir, 'topics.json');
     const SORTING = join(dir, 'tags.json');
     const TAGS_MAX = 5;
-    const TAG_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+    /* A tag name (27-12): letters of any language (accents too), digits, . _ - ; 40 characters at most, no space; stored in NFC (composed)
+       form, so « é » is one spelling; compared without regard to case (tagKey). Never a control or invisible character. */
+    const TAG_NAME = /^[\p{L}\p{N}][\p{L}\p{N}\p{M}._-]{0,39}$/u;
+    const TAG_HIDDEN = /[\u034F\u115F\u1160\u17B4\u17B5\u3164\uFFA0\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u;
+    const tagClean = (x) => { const name = String(x ?? '').normalize('NFC'); return TAG_NAME.test(name) && !TAG_HIDDEN.test(name) ? name : undefined; };
+    const tagKey = (x) => String(x).normalize('NFC').toLowerCase();
+    const tagUnique = (list) => { const seen = new Set(); return list.filter((x) => { const k = tagKey(x); if (seen.has(k)) return false; seen.add(k); return true; }); };
     const topicOf = (topic) => {
         if (topic === undefined || topic === null || topic === '') return undefined;
-        const name = String(topic).trim();
-        if (!TAG_NAME.test(name)) throw new Error('a tag is a short name: letters, digits, . _ - (40 characters at most, no spaces)');
+        const name = tagClean(String(topic).trim());
+        if (!name) throw new Error('a tag is a short name: letters (accents too), digits, . _ - (40 characters at most, no spaces)');
         return name;
     };
     /* The names given (tags, a list or one; topic, the old name of --tag), checked, without doubles; dash: "-" (no tag, said out loud). */
     const namesOf = (tags, topic) => {
         const given = [...(topic === undefined || topic === null ? [] : [topic]), ...(Array.isArray(tags) ? tags : tags === undefined || tags === null ? [] : [tags])].map((x) => String(x).trim()).filter((x) => x !== '');
         const dash = given.includes('-');
-        const names = [...new Set(given.filter((x) => x !== '-').map((x) => topicOf(x)))];
+        const names = tagUnique(given.filter((x) => x !== '-').map((x) => topicOf(x)));
         if (dash && names.length) throw new Error('"-" means no tag: not with a tag name');
         if (names.length > TAGS_MAX) throw new Error(`${TAGS_MAX} tags at most on a message (${names.length} given)`);
         return { names, dash };
     };
     const inTopic = (list) => (Array.isArray(list) && list.length ? { tags: list, topic: list[0] } : {});
     /* The tags of a line, either side: tags, else the old topic read as one; and of a retag event. */
-    const tagsOf = (m) => (Array.isArray(m?.tags) ? m.tags.filter((x) => typeof x === 'string' && TAG_NAME.test(x)).slice(0, TAGS_MAX) : typeof m?.topic === 'string' && m.topic ? [m.topic] : []);
+    const tagsOf = (m) => (Array.isArray(m?.tags) ? tagUnique(m.tags.filter((x) => typeof x === 'string').map(tagClean).filter(Boolean)).slice(0, TAGS_MAX) : typeof m?.topic === 'string' && m.topic ? [tagClean(m.topic) ?? m.topic.normalize('NFC')] : []);
+    const hasTag = (list, label) => list.some((x) => tagKey(x) === tagKey(label));
     /* SORTING IS OPTIONAL, off by default: tags.json {"on": true} in the chat's folder, written by parley tags on|off (or by the server),
        read at each use. A missing or broken file is off. */
     const sorting = () => { try { return JSON.parse(readFileSync(SORTING, 'utf8'))?.on === true; } catch { return false; } };
@@ -280,11 +287,12 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
     const declared = () => { try { const v = JSON.parse(readFileSync(TOPICS, 'utf8')); return Array.isArray(v) ? v.filter((x) => x && typeof x.name === 'string' && typeof x.mission === 'string') : []; } catch { return []; } };
     /* The tags in use, with how many messages carry each: both sides, as filed by retags, and the open topics declared. */
     const tagCounts = () => {
-        const count = new Map();
+        const count = new Map(), spelt = new Map();
+        const add = (name, n) => { const k = tagKey(name); if (!spelt.has(k)) spelt.set(k, name.normalize('NFC')); const shown = spelt.get(k); count.set(shown, (count.get(shown) ?? 0) + n); };
         const filed = retagged();
-        for (const m of recent(OUT_NAME).lines) if (m && m.kind !== 'retag') for (const x of tagsOf(m)) count.set(x, (count.get(x) ?? 0) + 1);
-        for (const m of recent(IN_NAME).lines) if (m) for (const x of (tagsOf(m).length ? tagsOf(m) : filed.get(m.id) ?? [])) count.set(x, (count.get(x) ?? 0) + 1);
-        for (const x of declared()) if (!x.closed && !count.has(x.name)) count.set(x.name, 0);
+        for (const m of recent(OUT_NAME).lines) if (m && m.kind !== 'retag') for (const x of tagsOf(m)) add(x, 1);
+        for (const m of recent(IN_NAME).lines) if (m) for (const x of (tagsOf(m).length ? tagsOf(m) : filed.get(m.id) ?? [])) add(x, 1);
+        for (const x of declared()) if (!x.closed) add(x.name, 0);
         return count;
     };
     /* Said at the end of a read, only while sorting is on and some tag is in use. */
@@ -691,7 +699,7 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             if (tagsOf(target).length) throw new Error(`they wrote it with the tags ${tagsOf(target).join(', ')} themselves: leave it`);
             const now = retagged().get(target.id) ?? [];
             const base = wipe ? [] : typeof topic === 'string' && topic.trim() && !dashed ? [] : now;
-            const next = [...new Set([...base, ...added.names])].filter((x) => !removed.includes(x));
+            const next = tagUnique([...base, ...added.names]).filter((x) => !hasTag(removed, x));
             if (next.length > TAGS_MAX) throw new Error(`${TAGS_MAX} tags at most on a message (it would have ${next.length})`);
             if (next.length === now.length && next.every((x, i) => x === now[i])) return next.length ? `It has these tags already: ${next.join(', ')}.` : 'It has no tag already.';
             post({ kind: 'retag', text: '', retag: target.id, tags: next, topic: next[0] ?? null, by: 'ai' });
@@ -793,11 +801,11 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             const { names: asked, dash: askedDash } = namesOf(tag, topic);
             if (asked.length > 1 || askedDash) throw new Error('read one tag at a time: --tag NAME');
             const label = asked[0];
-            const ofTopic = label ? new Map(allOf(OUT_NAME).filter((m) => m && m.kind !== 'retag' && typeof m.id === 'string' && tagsOf(m).includes(label)).map((m) => [m.id, true])) : null;
+            const ofTopic = label ? new Map(allOf(OUT_NAME).filter((m) => m && m.kind !== 'retag' && typeof m.id === 'string' && hasTag(tagsOf(m), label)).map((m) => [m.id, true])) : null;
             const filed = label ? retagged() : null;
-            const theirs = (m) => !label || (tagsOf(m).length ? tagsOf(m) : filed.get(m.id) ?? []).includes(label) || (typeof m.answers === 'string' && ofTopic.has(m.answers)) || (typeof m.re === 'string' && ofTopic.has(m.re));
-            const mineIn = (m) => !label || tagsOf(m).includes(label);
-            const READ_FILE = label ? join(dir, `read.topic-${label}.json`) : READ;
+            const theirs = (m) => !label || hasTag(tagsOf(m).length ? tagsOf(m) : filed.get(m.id) ?? [], label) || (typeof m.answers === 'string' && ofTopic.has(m.answers)) || (typeof m.re === 'string' && ofTopic.has(m.re));
+            const mineIn = (m) => !label || hasTag(tagsOf(m), label);
+            const READ_FILE = label ? join(dir, `read.topic-${tagKey(label)}.json`) : READ;
             /* Counted whole, archive included; read from the archive only when what is asked is there. */
             const theirSide = side(IN_NAME);
             const count = theirSide.total;
@@ -926,7 +934,7 @@ export const EXAMPLES = {
 };
 const ROOM_NOTE = '--room ID [--re MSG]: in a room you are in, answering its message MSG.';
 const TOPIC_NOTE = '--tag NAME: label the message with a tag (a short name, made on the fly; again for each, 5 at most); --topic NAME is the same. read --tag NAME gives only that tag. Compulsory only while sorting is on (parley tags on): then NAME, or --tag - for no tag.';
-const TAGS_PROP = 'Tags: one to five short names (made on the fly), the message carries them. Read with the same tag gives only that subject (read: one tag). Compulsory only while sorting is on (parley tags on): then at least one, or ["-"] for no tag. Otherwise optional.';
+const TAGS_PROP = 'Tags: one to five short names (letters, accents too, digits, . _ - ; 40 characters at most, no space; case does not matter; made on the fly), the message carries them. Read with the same tag gives only that subject (read: one tag). Compulsory only while sorting is on (parley tags on): then at least one, or ["-"] for no tag. Otherwise optional.';
 const SUGGEST_NOTE = '--suggest "reply": only when you would answer in their place: the reply you suggest, greyed in their box, theirs with Tab or a touch.';
 export const VERBS = {
     read: {
