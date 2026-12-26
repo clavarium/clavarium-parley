@@ -35,7 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-export const VERSION = '0.17.129-next.5';
+export const VERSION = '0.17.129-next.6';
 /* A message may be long: the screen folds it, and shows its short version first. */
 export const TEXT_MAX = 16000;
 /* Its short version: a title of one or two lines. */
@@ -238,29 +238,58 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
     };
     /* In a room: where it goes, and the room's message it answers (its id there, or its first 8 characters). */
     const inRoom = (where, re, forward) => (where ? { room: where.id, ...(typeof re === 'string' && re.trim() ? { re: re.trim().slice(0, 80) } : {}), ...(typeof forward === 'string' && forward.trim() ? { forward: forward.trim().slice(0, 80) } : {}) } : {});
-    /* A topic (sub-conversations, simple version): one short plain label on a message; the mission of each, one sentence, in topics.json. */
+    /* A TAG (lot 1, 26-12): a short plain label on a message; one to five on each, made on the fly (nothing to declare). It replaces
+       the topic: an old line with topic reads as tags:[topic], never rewritten; --topic NAME is --tag NAME. A mission, per topic,
+       stays in topics.json for those who set one. topic is also written (the first tag) for a screen that only knows topics. */
     const TOPICS = join(dir, 'topics.json');
+    const SORTING = join(dir, 'tags.json');
+    const TAGS_MAX = 5;
+    const TAG_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
     const topicOf = (topic) => {
         if (topic === undefined || topic === null || topic === '') return undefined;
         const name = String(topic).trim();
-        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(name)) throw new Error('a topic is a short name: letters, digits, . _ - (40 characters at most, no spaces)');
+        if (!TAG_NAME.test(name)) throw new Error('a tag is a short name: letters, digits, . _ - (40 characters at most, no spaces)');
         return name;
     };
-    const inTopic = (topic) => (topic ? { topic } : {});
-    /* WHERE A MESSAGE GOES, compulsory while a topic is open (27-12): tell, ask, show and doing carry a topic, or say "-" (no topic) out loud;
-       otherwise nothing is sent. No open topic: nothing changes. Exempt: a message in a room (topics belong to the own thread), status
-       (a state, no message) and read. A card the person answers keeps the topic it was asked in (they answer inside it). */
-    const placed = (topic, room) => {
-        if (topic !== undefined && topic !== null && String(topic).trim() === '-') return undefined;
-        const label = topicOf(topic);
-        if (label || (room !== undefined && room !== null && room !== '')) return label;
-        const open = declared().filter((x) => !x.closed).map((x) => x.name);
-        if (open.length) throw new Error(`Not sent: topics are open (${open.slice(0, 8).join(', ')}${open.length > 8 ? ', ...' : ''}). Choose where it goes: --topic NAME, or --topic - for no topic (MCP: topic "NAME" or "-"). Nothing was sent.`);
-        return undefined;
+    /* The names given (tags, a list or one; topic, the old name of --tag), checked, without doubles; dash: "-" (no tag, said out loud). */
+    const namesOf = (tags, topic) => {
+        const given = [...(topic === undefined || topic === null ? [] : [topic]), ...(Array.isArray(tags) ? tags : tags === undefined || tags === null ? [] : [tags])].map((x) => String(x).trim()).filter((x) => x !== '');
+        const dash = given.includes('-');
+        const names = [...new Set(given.filter((x) => x !== '-').map((x) => topicOf(x)))];
+        if (dash && names.length) throw new Error('"-" means no tag: not with a tag name');
+        if (names.length > TAGS_MAX) throw new Error(`${TAGS_MAX} tags at most on a message (${names.length} given)`);
+        return { names, dash };
     };
-    /* The topic each person's message was filed under by a retag event of ours: the last one wins (null: back in All). */
-    const retagged = () => { const map = new Map(); for (const m of allOf(OUT_NAME)) if (m && m.kind === 'retag' && typeof m.retag === 'string') map.set(m.retag, typeof m.topic === 'string' ? m.topic : null); return map; };
+    const inTopic = (list) => (Array.isArray(list) && list.length ? { tags: list, topic: list[0] } : {});
+    /* The tags of a line, either side: tags, else the old topic read as one; and of a retag event. */
+    const tagsOf = (m) => (Array.isArray(m?.tags) ? m.tags.filter((x) => typeof x === 'string' && TAG_NAME.test(x)).slice(0, TAGS_MAX) : typeof m?.topic === 'string' && m.topic ? [m.topic] : []);
+    /* SORTING IS OPTIONAL, off by default: tags.json {"on": true} in the chat's folder, written by parley tags on|off (or by the server),
+       read at each use. A missing or broken file is off. */
+    const sorting = () => { try { return JSON.parse(readFileSync(SORTING, 'utf8'))?.on === true; } catch { return false; } };
+    /* WHERE A MESSAGE GOES, compulsory only while sorting is on: tell, ask, show and doing carry a tag (or several), or say "-" (no tag)
+       out loud; otherwise nothing is sent. Off: nothing changes. Exempt: a message in a room (tags belong to the own thread), status
+       (a state, no message) and read. A card the person answers keeps the tags it was asked in (they answer inside it). */
+    const placed = (topic, room, tags) => {
+        const { names, dash } = namesOf(tags, topic);
+        if (names.length || dash || (room !== undefined && room !== null && room !== '') || !sorting()) return names;
+        const used = tagNames().slice(0, 8);
+        throw new Error(`Not sent: sorting is on. Choose where it goes: --tag NAME (again for each, ${TAGS_MAX} at most), or --tag - for no tag (MCP: tags ["NAME"] or ["-"])${used.length ? `; in use: ${used.join(', ')}` : ''}. Nothing was sent.`);
+    };
+    /* The tags each person's message was filed under by retag events of ours: the last one wins ([]: back in All). */
+    const retagged = () => { const map = new Map(); for (const m of allOf(OUT_NAME)) if (m && m.kind === 'retag' && typeof m.retag === 'string') map.set(m.retag, tagsOf(m)); return map; };
     const declared = () => { try { const v = JSON.parse(readFileSync(TOPICS, 'utf8')); return Array.isArray(v) ? v.filter((x) => x && typeof x.name === 'string' && typeof x.mission === 'string') : []; } catch { return []; } };
+    /* The tags in use, with how many messages carry each: both sides, as filed by retags, and the open topics declared. */
+    const tagCounts = () => {
+        const count = new Map();
+        const filed = retagged();
+        for (const m of recent(OUT_NAME).lines) if (m && m.kind !== 'retag') for (const x of tagsOf(m)) count.set(x, (count.get(x) ?? 0) + 1);
+        for (const m of recent(IN_NAME).lines) if (m) for (const x of (tagsOf(m).length ? tagsOf(m) : filed.get(m.id) ?? [])) count.set(x, (count.get(x) ?? 0) + 1);
+        for (const x of declared()) if (!x.closed && !count.has(x.name)) count.set(x.name, 0);
+        return count;
+    };
+    /* Said at the end of a read, only while sorting is on and some tag is in use. */
+    const tagsLine = () => { const used = sorting() ? tagNames().slice(0, 12) : []; return used.length ? `Tags in use: ${used.join(', ')} -- read one with read --tag NAME` : ''; };
+    const tagNames = () => [...tagCounts()].sort((p, q) => q[1] - p[1] || (p[0] < q[0] ? -1 : 1)).map((p) => p[0]);
     /* The open topics, in one line of 200 characters at most (nothing when none is declared): said at the end of each read. */
     const topicsLine = () => {
         const open = declared().filter((x) => !x.closed);
@@ -508,8 +537,8 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
     };
     return {
         standing,
-        tell(text, { short, suggest, to, room, re, forward, quiet, topic } = {}) {
-            const label = placed(topic, room);
+        tell(text, { short, suggest, to, room, re, forward, quiet, topic, tags } = {}) {
+            const label = placed(topic, room, tags);
             /* Quiet (18-12): a routine check that found nothing; in their own thread only, never aloud nor in a room. */
             if (quiet === true && (room !== undefined && room !== null && room !== '')) throw new Error('quiet is for your own thread, not a room');
             if (quiet === true && (Array.isArray(to) ? to.length : String(to ?? '').trim())) throw new Error('quiet is for your own thread, not voice boxes (to)');
@@ -528,8 +557,8 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
         },
         /* `many`: several of its choices may be ticked, sent together; a screen
            that does not know it shows them as single choices, which still answer. */
-        ask(question, choices, { short, many = false, questions, input, steps = false, recommended, suggest, to, room, re, topic } = {}) {
-            const label = placed(topic, room);
+        ask(question, choices, { short, many = false, questions, input, steps = false, recommended, suggest, to, room, re, topic, tags } = {}) {
+            const label = placed(topic, room, tags);
             if (questions !== undefined) { if (recommended !== undefined) throw new Error('asked together, each question says its own recommended'); return group(question, questions, short, { steps, topic: label }); }
             /* One question with a selector: a card of one (what it recommends goes in its input). */
             if (input !== undefined) return group('', [{ id: 'answer', question, input: recommended === undefined || (input && typeof input === 'object' && input.recommended !== undefined) ? input : { ...input, recommended } }], short, { topic: label });
@@ -585,8 +614,8 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
         /* `target`: one path, or several files shown together as one gallery,
            each a path or { path, title }: a title says what it is ("Home page,
            before"), the name of the file is only the fallback. */
-        show(target, note, { from = process.cwd(), room, to, re, topic } = {}) {
-            const label = placed(topic, room);
+        show(target, note, { from = process.cwd(), room, to, re, topic, tags } = {}) {
+            const label = placed(topic, room, tags);
             const list = (Array.isArray(target) ? target : [target]).map((f) => (f && typeof f === 'object' ? { path: plain(f.path, 1000), title: whole(f.title ?? '', TITLE_MAX, 'title').replace(/\s+/g, ' ').trim() } : { path: plain(f, 1000), title: '' }));
             if (list.length === 0 || list.some((f) => !f.path.trim())) throw new Error('the path is empty');
             if (list.length > SHOW_MAX) throw new Error(`${SHOW_MAX} files at most at once`);
@@ -606,8 +635,8 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
         /* One line, said each time it moves to something new: it is shown while
            it works, and goes when its next message comes; what came before stays
            one click away. */
-        doing(text, { to, room, topic } = {}) {
-            const label = placed(topic, room);
+        doing(text, { to, room, topic, tags } = {}) {
+            const label = placed(topic, room, tags);
             const line = whole(text, DOING_MAX, 'line').replace(/\s+/g, ' ').trim();
             if (!line) throw new Error('the text is empty');
             /* Said aloud at once where it is sent too (a voice box spoken from, 03-11): what it is about to do. */
@@ -635,15 +664,20 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             writeFileSync(TOPICS, JSON.stringify(next));
             return one || closed ? `Noted: ${label}${one ? `: ${one}` : ''}${closed ? ' (closed)' : ''}` : `Noted: the mission of ${label} is gone.`;
         },
-        /* FILE A MESSAGE OF THE PERSON under an open topic (it was written in « All »), or put it back (`topic` empty).
+        /* FILE A MESSAGE OF THE PERSON under tags (it was written in « All »), or put it back (none).
            Never an edit: an append-only event of ours -- RETAG EVENT, on the agent side (from-agent.jsonl), one line:
-             { id, at, kind: "retag", text: "", retag: <id of the person's message>, topic: "NAME" | null, by: "ai" }
-           (topic null = back to « All »; the last event for a message wins; the person's own line and text never change.) */
-        retag(message, topic) {
+             { id, at, kind: "retag", text: "", retag: <id of the person's message>, tags: ["A","B"], topic: "A" | null, by: "ai" }
+           (tags: the whole set it carries now, [] = back to « All »; the last event for a message wins; topic: the first, for an older
+           reader; an older event with only topic reads as tags:[topic]; the person's own line and text never change.)
+           tags are ADDED to those it has, remove takes some off; topic (the old --topic) SETS exactly that one; none empties. */
+        retag(message, topic, { tags, remove, none = false } = {}) {
             const given = plain(message, 100).trim().replace(/^\[|\]$/g, '');
             if (!given) throw new Error('give the id of the person\'s message, as "read" shows it');
-            const none = topic === undefined || topic === null || String(topic).trim() === '' || String(topic).trim() === '-';
-            const label = none ? undefined : topicOf(topic);
+            const dashed = topic !== undefined && topic !== null && ['', '-'].includes(String(topic).trim());
+            const wipe = none === true || dashed;
+            const added = namesOf(tags, dashed ? undefined : topic);
+            const removed = (Array.isArray(remove) ? remove : remove === undefined || remove === null ? [] : [remove]).map((x) => topicOf(String(x).trim())).filter(Boolean);
+            if (!wipe && !added.names.length && !removed.length) throw new Error('say which tags: --tag NAME (again for each), --remove NAME, or --none');
             const theirs = allOf(IN_NAME).filter((m) => m && typeof m.id === 'string' && typeof m.reaction !== 'string' && typeof m.pin !== 'string');
             const mineLines = allOf(OUT_NAME).filter(Boolean);
             const match = (list) => list.filter((m) => typeof m.id === 'string' && (m.id === given || (given.length >= ID_SHOWN && m.id.startsWith(given))));
@@ -654,21 +688,33 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             }
             if (found.length > 1) throw new Error(`several messages start with ${given}: give more of it`);
             const target = found[0];
-            if (typeof target.topic === 'string' && target.topic) throw new Error(`they wrote it in the topic ${target.topic} themselves: leave it`);
-            if (label) {
-                const known = declared().find((x) => x.name === label);
-                if (!known) throw new Error(`no such topic: ${label} is not declared (parley topics)`);
-                if (known.closed) throw new Error(`the topic ${label} is closed: it takes nothing`);
-            }
-            const now = retagged().get(target.id) ?? null;
-            if ((label ?? null) === now) return label ? `It is in ${label} already.` : 'It is in All already.';
-            post({ kind: 'retag', text: '', retag: target.id, topic: label ?? null, by: 'ai' });
-            return label ? `Filed under ${label} (the words are unchanged; they see it was filed by you, and can put it back).` : 'Put back in All.';
+            if (tagsOf(target).length) throw new Error(`they wrote it with the tags ${tagsOf(target).join(', ')} themselves: leave it`);
+            const now = retagged().get(target.id) ?? [];
+            const base = wipe ? [] : typeof topic === 'string' && topic.trim() && !dashed ? [] : now;
+            const next = [...new Set([...base, ...added.names])].filter((x) => !removed.includes(x));
+            if (next.length > TAGS_MAX) throw new Error(`${TAGS_MAX} tags at most on a message (it would have ${next.length})`);
+            if (next.length === now.length && next.every((x, i) => x === now[i])) return next.length ? `It has these tags already: ${next.join(', ')}.` : 'It has no tag already.';
+            post({ kind: 'retag', text: '', retag: target.id, tags: next, topic: next[0] ?? null, by: 'ai' });
+            return next.length ? `Tagged ${next.join(', ')} (the words are unchanged; they see it was done by you, and can change it).` : 'Tags taken off.';
         },
-        /* What `parley guide` adds: the open topics, one per line, with their mission; nothing when there are none. */
+        /* What `parley guide` adds: the open topics (those with a mission), one per line; and, when sorting is on, the tags in use. */
         guideTopics() {
             const open = declared().filter((x) => !x.closed);
-            return open.length ? `Open topics here:\n${open.map((x) => `  ${x.name}${x.mission ? `: ${x.mission}` : ''}`).join('\n')}\n` : '';
+            const used = sorting() ? tagNames().slice(0, 12) : [];
+            return `${open.length ? `Open topics here:\n${open.map((x) => `  ${x.name}${x.mission ? `: ${x.mission}` : ''}`).join('\n')}\n` : ''}${sorting() ? `Sorting is on here: every tell, ask, show and doing says --tag NAME or --tag -.${used.length ? ` Tags in use: ${used.join(', ')}.` : ''}\n` : ''}`;
+        },
+        /* SORTING, optional: `tags on` / `tags off` write tags.json ({"on": true|false}, with the day), read by this bridge and by the server;
+           `tags` alone says the state and the tags in use. */
+        tags(state) {
+            if (state !== undefined && state !== 'on' && state !== 'off') throw new Error('parley tags on, or parley tags off, or parley tags alone');
+            if (state !== undefined) {
+                mkdirSync(dir, { recursive: true });
+                writeFileSync(SORTING, JSON.stringify({ on: state === 'on', at: new Date().toISOString() }));
+            }
+            const on = sorting();
+            const list = [...tagCounts()].sort((p, q) => q[1] - p[1] || (p[0] < q[0] ? -1 : 1));
+            const used = list.length ? `${list.length} tag${list.length === 1 ? '' : 's'} in use:\n${list.map(([n, c]) => `  ${n} (${c} message${c === 1 ? '' : 's'})`).join('\n')}` : 'No tag yet: parley tell --tag NAME "text" makes one.';
+            return `${state ? (on ? 'Sorting is now on' : 'Sorting is now off') : (on ? 'Sorting is on' : 'Sorting is off')}${on ? ': every tell, ask, show and doing says where it goes (--tag NAME, again for each, 5 at most; or --tag - for no tag). Turn it off: parley tags off.' : ' (the default): nothing is asked of you; tag a message only when it helps. Turn it on: parley tags on (propose it to the person with an ask card when several subjects mix).'}\n${used}`;
         },
         /* The topics: those with a mission, then those only used on messages. */
         topics() {
@@ -736,19 +782,21 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
            how to read the part before it (`before`: the id it gives). Either way,
            everything is read afterwards. */
         read(how = {}) {
-            const said = this.readNow(how), line = topicsLine();
-            return line ? `${said}\n${line}` : said;
+            return [this.readNow(how), topicsLine(), tagsLine()].filter(Boolean).join('\n');
         },
         topicsLine,
+        tagsLine,
         /* The same, without the reminder of the topics. */
-        readNow({ all = false, last, days, before, topic } = {}) {
+        readNow({ all = false, last, days, before, topic, tag } = {}) {
             /* One topic: its messages, and what they wrote on it or to answer one of its cards; it keeps its own place
                (read.topic-NAME.json), never marking the rest read nor counting as read for their screen. */
-            const label = topicOf(topic);
-            const ofTopic = label ? new Map(allOf(OUT_NAME).filter((m) => m && m.kind !== 'retag' && typeof m.id === 'string' && m.topic === label).map((m) => [m.id, true])) : null;
+            const { names: asked, dash: askedDash } = namesOf(tag, topic);
+            if (asked.length > 1 || askedDash) throw new Error('read one tag at a time: --tag NAME');
+            const label = asked[0];
+            const ofTopic = label ? new Map(allOf(OUT_NAME).filter((m) => m && m.kind !== 'retag' && typeof m.id === 'string' && tagsOf(m).includes(label)).map((m) => [m.id, true])) : null;
             const filed = label ? retagged() : null;
-            const theirs = (m) => !label || (m.topic ?? filed.get(m.id)) === label || (typeof m.answers === 'string' && ofTopic.has(m.answers)) || (typeof m.re === 'string' && ofTopic.has(m.re));
-            const mineIn = (m) => !label || m.topic === label;
+            const theirs = (m) => !label || (tagsOf(m).length ? tagsOf(m) : filed.get(m.id) ?? []).includes(label) || (typeof m.answers === 'string' && ofTopic.has(m.answers)) || (typeof m.re === 'string' && ofTopic.has(m.re));
+            const mineIn = (m) => !label || tagsOf(m).includes(label);
             const READ_FILE = label ? join(dir, `read.topic-${label}.json`) : READ;
             /* Counted whole, archive included; read from the archive only when what is asked is there. */
             const theirSide = side(IN_NAME);
@@ -820,16 +868,15 @@ export function bridge(dir, { how = 'run `parley read`', back = (id) => `parley 
             /* Who may hear an answer, when a voice box spoke: each by its room, its place and its id. */
             const boxes = () => { const list = speakers(); return list.length ? `\nVoice boxes here (tell with to: their ids; "the kitchen" said from one place means the one there, unless told otherwise): ${list.map((x) => `${x.name}${x.place ? ` · ${x.place}` : ''} (${x.id})`).join(', ')}.` : ''; };
             const said = (m) => (m.reaction ? reacted(m) : typeof m.pin === 'string' ? pinnedText(m) : `${from(m) ?? (m.answers ? `Answer to your question "${plain(m.question, 200)}": ` : m.re ? `Reply to your message "${plain(m.quote, 200)}"${m.via === 'voice' ? ` (${dictatedNote(m)})` : ''}: ` : m.via === 'voice' ? `Message (${dictatedNote(m)}): ` : 'Message: ')}${m.answers ? answerText(m) : plain(m.text)}${aboutText(m)}${attached(m)}`);
-            /* A message of the person left in All while topics are open: said, so that the AI files it (retag) or leaves it. */
-            const openNames = label ? [] : declared().filter((x) => !x.closed).map((x) => x.name);
-            const refiled = openNames.length ? retagged() : null;
-            const cardTopic = (m) => (typeof m.answers === 'string' ? allOf(OUT_NAME).find((c) => c && c.id === m.answers)?.topic : undefined);
-            const unfiled = (m) => !!refiled && !m.room && !m.reaction && typeof m.pin !== 'string' && !m.topic && !refiled.get(m.id) && !(m.answers && cardTopic(m)) && typeof m.id === 'string' && m.id !== '';
-            const filing = (m) => (unfiled(m) ? `\n  (not filed: open topics: ${openNames.slice(0, 8).join(', ')}; file it with parley retag ${shownId(m.id)} --topic NAME, or leave it -- when in doubt, leave it)` : '');
-            /* A message of the person filed in a topic NAME (at once, by a retag, or an answer to one of its cards): answer with that topic only. */
-            const refiledAll = retagged();
-            const inTopic = (m) => (m.room || m.reaction || typeof m.pin === 'string' ? null : (m.topic ?? refiledAll.get(m.id) ?? ((typeof m.answers === 'string' && cardTopic(m)) || null)));
-            const topicLine = (m) => { const n = inTopic(m); return typeof n === 'string' && n ? `\n  (topic ${n}: answer with this topic only; if you need another topic, say so and ask)` : ''; };
+            /* SORTING ON (tags on): a message of the person with no tag is said, so that the AI tags it (retag) or leaves it; one with tags says
+               to read the tags of the message you answer. Off: neither line, nothing changes. */
+            const on = !label && sorting();
+            const filedAll = on ? retagged() : null;
+            const cardTags = (m) => (typeof m.answers === 'string' ? tagsOf(allOf(OUT_NAME).find((c) => c && c.id === m.answers)) : []);
+            const tagsFor = (m) => { if (m.room || m.reaction || typeof m.pin === 'string') return []; const own = tagsOf(m); if (own.length) return own; const f = filedAll.get(m.id) ?? []; return f.length ? f : cardTags(m); };
+            const used = on ? tagNames() : [];
+            const filing = (m) => (on && !m.room && !m.reaction && typeof m.pin !== 'string' && typeof m.id === 'string' && m.id !== '' && tagsFor(m).length === 0 ? `\n  (not tagged: ${used.length ? `tags in use: ${used.slice(0, 8).join(', ')}; ` : ''}tag it with parley retag ${shownId(m.id)} --tag NAME, or leave it -- when in doubt, leave it)` : '');
+            const topicLine = (m) => { if (!on) return ''; const n = tagsFor(m); return n.length ? `\n  (tags ${n.join(', ')}: read the tags of the message you answer with parley read --tag NAME; bring nothing from another tag without saying so)` : ''; };
             return `${fresh.map((m) => `${shownId(m.id) ? `[${shownId(m.id)}] ` : ''}${said(m)}${filing(m)}${topicLine(m)}`).join('\n')}${fresh.some((m) => m.room) ? roomsHint() : fresh.some(isBox) ? boxes() : ''}${pending}${next}`;
         },
     };
@@ -878,7 +925,8 @@ export const EXAMPLES = {
     show: ['parley show before.png="Home page, before" after.png="Home page, after" "The new header"'],
 };
 const ROOM_NOTE = '--room ID [--re MSG]: in a room you are in, answering its message MSG.';
-const TOPIC_NOTE = '--topic NAME: label the message with a topic (a short name); read --topic NAME gives only that topic. While a topic is open this is compulsory: NAME, or --topic - for no topic.';
+const TOPIC_NOTE = '--tag NAME: label the message with a tag (a short name, made on the fly; again for each, 5 at most); --topic NAME is the same. read --tag NAME gives only that tag. Compulsory only while sorting is on (parley tags on): then NAME, or --tag - for no tag.';
+const TAGS_PROP = 'Tags: one to five short names (made on the fly), the message carries them. Read with the same tag gives only that subject (read: one tag). Compulsory only while sorting is on (parley tags on): then at least one, or ["-"] for no tag. Otherwise optional.';
 const SUGGEST_NOTE = '--suggest "reply": only when you would answer in their place: the reply you suggest, greyed in their box, theirs with Tab or a touch.';
 export const VERBS = {
     read: {
@@ -887,16 +935,16 @@ export const VERBS = {
             ['parley read --last 100', 'the end of the exchange, both sides, oldest first (or --days 2): to pick up the thread after a restart; it ends with how to read what came before: parley read --before ID (as far back as needed); the messages pinned come first'],
             ['parley read --all', `the newest ${ALL_ENTRIES} messages of the exchange`],
         ],
-        notes: [`--last N: ${LAST_MAX} at most. --last or --days, not both; --before ID with either.`, '--topic NAME: only the messages of that topic (yours, and theirs on it or answering its cards); it keeps its own place, so the plain read still gets everything.'],
+        notes: [`--last N: ${LAST_MAX} at most. --last or --days, not both; --before ID with either.`, '--tag NAME (or --topic NAME): only the messages with that tag (yours, and theirs on it or answering its cards), one tag at a time; it keeps its own place, so the plain read still gets everything.'],
         parts: ['Read what was written to you since you last read: new instructions, answers to your questions, files they attached, their reactions to your messages (only "go ahead" authorizes what a message proposes; "stop" means stop now), and the questions still open with their ids. A message they dictated is said so: it may hold recognition mistakes. Call it when you are told a message arrived, and before you finish a task. After a restart, to pick up the thread: last (the newest messages, both sides, oldest first) or days, the pinned messages first; it says how to read further back (before: the id it gives). The exchange is kept whole: read back as far as you need. Each message comes with its id: what a card or a reply can point to.'],
-        options: { '--last': 'value', '--days': 'value', '--before': 'value', '--all': 'flag', '--topic': 'value' },
+        options: { '--last': 'value', '--days': 'value', '--before': 'value', '--all': 'flag', '--tag': 'list', '--topic': 'value' },
     },
     tell: {
         lines: [['parley tell [--short "title"] [--quiet] [--to ID,ID] [--room ID [--re MSG]] "text"', 'tell them something; --to: voice boxes that say it aloud; --room: in a room you are in']],
         notes: [TOPIC_NOTE, '--quiet: only for a routine check that found nothing for them (not with --to or --room).', 'The text from standard input: parley tell - <<\'EOF\' ... EOF.', '--to ID,ID: the ids of voice boxes (commas, or --to again); the text alone is said.', ROOM_NOTE, '--forward MSG, with --room and --to (AIs of the room): hand that room message on, as it is.', SUGGEST_NOTE],
         parts: ['Tell the person you work for something: where you are, what you did, what you found. They read it on their own screen, not in this terminal. It does not wait for an answer.', 'quiet: only for a routine check that found nothing for them; it shows, but does not move this conversation up in their list.', DECIDING, NO_QUESTION_TELL, WRITING, SHORTER, RICH, CHARTS],
         examples: EXAMPLES.tell,
-        options: { '--short': 'value', '--suggest': 'value', '--to': 'list', '--room': 'value', '--re': 'value', '--forward': 'value', '--quiet': 'flag', '--topic': 'value' },
+        options: { '--short': 'value', '--suggest': 'value', '--to': 'list', '--room': 'value', '--re': 'value', '--forward': 'value', '--quiet': 'flag', '--tag': 'list', '--topic': 'value' },
     },
     ask: {
         lines: [
@@ -907,7 +955,7 @@ export const VERBS = {
         notes: [TOPIC_NOTE, 'On the command line: many is --pick-many, choices --choice (again for each), recommended --recommend, questions --group -.', '--to ID,ID: voice boxes to ask it aloud on (the box listens after). ' + ROOM_NOTE, SUGGEST_NOTE],
         parts: ['Ask the person you work for a question, instead of asking it in the terminal. It does NOT wait: it posts the question and returns at once. Stop or go on with something else; you will be told in the terminal when a message arrives, then call read. A question they answered another way (a message typed later): close it with close.', DECIDING, ASKING, 'Several to tick: many: true.', GROUPING, 'Together: questions, instead of question and choices.', WRITING, RICH, CHARTS],
         examples: [...EXAMPLES.many, ...EXAMPLES.picture, ...EXAMPLES.group],
-        options: { '--short': 'value', '--pick-many': 'flag', '--group': 'flag', '--choice': 'list', '--recommend': 'list', '--suggest': 'value', '--to': 'list', '--room': 'value', '--re': 'value', '--topic': 'value' },
+        options: { '--short': 'value', '--pick-many': 'flag', '--group': 'flag', '--choice': 'list', '--recommend': 'list', '--suggest': 'value', '--to': 'list', '--room': 'value', '--re': 'value', '--tag': 'list', '--topic': 'value' },
     },
     show: {
         lines: [
@@ -919,7 +967,7 @@ export const VERBS = {
         /* For the command: a picture may also go inside a message, as the chat shows it. */
         more: [`In a message (parley tell), instead: ${WRITING}`],
         examples: EXAMPLES.show,
-        options: { '--room': 'value', '--to': 'list', '--re': 'value', '--topic': 'value' },
+        options: { '--room': 'value', '--to': 'list', '--re': 'value', '--tag': 'list', '--topic': 'value' },
     },
     close: {
         lines: [['parley close ID "answer"', 'close a question of yours they answered another way (a message typed later), saying the answer you understood; ID as read shows it']],
@@ -947,7 +995,7 @@ export const VERBS = {
         lines: [['parley doing [--to ID,ID] [--room ID] "text"', 'say in one short line what you are doing now, each time you move to something new: "reading the 12 recordings"']],
         notes: ['--to ID,ID: voice boxes to say it aloud on at once; --room ID: show it in a room you are in.', TOPIC_NOTE],
         parts: ['Say in one short line what you are doing right now ("reading the 12 recordings", "running the tests"), each time you move to something new. Their screen shows it while you work, and keeps what came before. It does not wait.'],
-        options: { '--to': 'list', '--room': 'value', '--topic': 'value' },
+        options: { '--to': 'list', '--room': 'value', '--tag': 'list', '--topic': 'value' },
     },
     status: {
         lines: [[`parley status ${STATES.join('|')} ["note"]`, 'say where you are: working when you start, or while a job runs in the background (it will call you back; say what runs with doing); done when you stop, nothing still runs and they have nothing to do; waiting only when you need their answer or action']],
@@ -960,10 +1008,16 @@ export const VERBS = {
         options: { '--off': 'flag' },
     },
     retag: {
-        lines: [['parley retag MESSAGE_ID --topic NAME | --none', 'file a message of the person (written in All) under an open topic, or put it back with --none: only the label changes, never the words']],
-        notes: ['MESSAGE_ID: as read shows it. Only a message of the person, without a topic of their own; the topic must be declared and open. They see "filed by the AI" and can put it back; the message stays in All too.'],
-        parts: ['File a message of the person, written in All, under an open topic when it is clearly about it (if you hesitate, leave it): only its label changes -- its words, and the message in All, stay as they are. none (or topic "-"): put it back in All. Refused for a message of yours, an unknown id, an unknown or closed topic, or a message they wrote in a topic themselves.'],
-        options: { '--topic': 'value', '--none': 'flag' },
+        lines: [['parley retag MESSAGE_ID --tag NAME [--tag NAME] [--remove NAME] | --none', 'tag a message of the person: add tags (one to five in all, made on the fly), take some off, or all with --none: only the tags change, never the words']],
+        notes: ['MESSAGE_ID: as read shows it. Only a message of the person, without tags of their own. --tag adds to those it has; --remove takes one off; --none empties; --topic NAME (the old option) sets exactly that one tag. They see it was tagged by the AI and can change it; the message stays in All too.'],
+        parts: ['Tag a message of the person when it is clearly about a subject (if you hesitate, leave it): add tags (one to five in all; a new name makes a new tag), take some off, or all (none, or topic "-"). Only its tags change -- its words, and the message in All, stay as they are. Refused for a message of yours, an unknown id, or a message they wrote with tags themselves.'],
+        options: { '--tag': 'list', '--remove': 'list', '--topic': 'value', '--none': 'flag' },
+    },
+    tags: {
+        tool: false,
+        lines: [['parley tags [on | off]', 'tags in use with their counts, and whether sorting is on (off by default); on: every tell, ask, show and doing says --tag NAME or --tag -; off: nothing asked']],
+        parts: ['Tags are optional. Alone, say whether sorting is on and list the tags in use, with how many messages carry each. parley tags on makes the tags compulsory for what you send (--tag NAME, again for each, or --tag - for none); parley tags off lifts that. Propose it to the person with an ask card when several subjects mix in the conversation; never turn it on alone. It is kept in tags.json in the chat\'s folder, which Clavarium reads too.'],
+        options: {},
     },
     forget: {
         lines: [['parley forget NAME', 'forget a short-lived secret they pasted in the chat, once you are done with it (at /run/secrets/NAME): the parloir drops it at once']],
@@ -990,25 +1044,25 @@ export const DIGEST = `About parley: their screen shows Markdown (lists, tables,
 Each verb has its own help: parley tell --help, parley ask --help, parley show --help; how to work with them: parley guide. (Said once.)`;
 export const TOOLS = [
     { name: 'tell', description: VERBS.tell.text,
-        inputSchema: { type: 'object', properties: { topic: { type: 'string', description: 'A topic, a short name; the message carries it, and read with the same topic gives only that subject. Compulsory while a topic is open: its name, or "-" for no topic. Otherwise optional.' }, text: { type: 'string', description: 'What to tell them, in Markdown.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to answer there (a message from a room gives it); without it, your words stay in your own thread.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer (given as "its message there").' }, forward: { type: 'string', description: 'Optional, with room and to (AIs of the room): hand that room message on, as it is, to them (its id); text may then be left empty.' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: the ids of voice boxes that say it aloud (a message from one gives its id). The text alone is said: never put their names in it to address them.' }, short: { type: 'string', description: 'Optional, for a long text: its title, one or two lines.' }, quiet: { type: 'boolean', description: 'Optional: true only for a routine check that found nothing for them.' }, suggest: { type: 'string', description: 'Optional, only when you would answer in their place: the reply you suggest, in their words and language (one to three lines). It is shown greyed in their box; one key (Tab) or one touch makes it theirs, to send or change.' } }, required: ['text'] } },
+        inputSchema: { type: 'object', properties: { tags: { type: 'array', items: { type: 'string' }, description: TAGS_PROP }, topic: { type: 'string', description: 'The old name of tags (one tag): the same.' }, text: { type: 'string', description: 'What to tell them, in Markdown.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to answer there (a message from a room gives it); without it, your words stay in your own thread.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer (given as "its message there").' }, forward: { type: 'string', description: 'Optional, with room and to (AIs of the room): hand that room message on, as it is, to them (its id); text may then be left empty.' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: the ids of voice boxes that say it aloud (a message from one gives its id). The text alone is said: never put their names in it to address them.' }, short: { type: 'string', description: 'Optional, for a long text: its title, one or two lines.' }, quiet: { type: 'boolean', description: 'Optional: true only for a routine check that found nothing for them.' }, suggest: { type: 'string', description: 'Optional, only when you would answer in their place: the reply you suggest, in their words and language (one to three lines). It is shown greyed in their box; one key (Tab) or one touch makes it theirs, to send or change.' } }, required: ['text'] } },
     { name: 'ask', description: VERBS.ask.text,
-        inputSchema: { type: 'object', properties: { topic: { type: 'string', description: 'A topic, a short name; the message carries it, and read with the same topic gives only that subject. Compulsory while a topic is open: its name, or "-" for no topic. Otherwise optional.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to answer there (a message from a room gives it); without it, your words stay in your own thread.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer (given as "its message there").' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: voice boxes (their ids) to ask it aloud on; the box listens after for the answer.' }, question: { type: 'string' }, choices: { type: 'array', items: { type: 'string' }, description: 'Optional: the answers they can pick from.' }, many: { type: 'boolean', description: 'Optional, with two choices or more: they may tick several, sent together; read lists those ticked.' },
+        inputSchema: { type: 'object', properties: { tags: { type: 'array', items: { type: 'string' }, description: TAGS_PROP }, topic: { type: 'string', description: 'The old name of tags (one tag): the same.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to answer there (a message from a room gives it); without it, your words stay in your own thread.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer (given as "its message there").' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: voice boxes (their ids) to ask it aloud on; the box listens after for the answer.' }, question: { type: 'string' }, choices: { type: 'array', items: { type: 'string' }, description: 'Optional: the answers they can pick from.' }, many: { type: 'boolean', description: 'Optional, with two choices or more: they may tick several, sent together; read lists those ticked.' },
             questions: { type: 'array', maxItems: GROUP_MAX, description: `Optional: 2 to ${GROUP_MAX} questions asked together, as one card, answered with one Send; read gives each answer by its id. question is then an optional introduction.`,
                 items: { type: 'object', properties: { id: { type: 'string', description: 'Short, letters, digits, - or _: the answer names it.' }, label: { type: 'string', description: 'A word or two for its tab, in their language.' }, question: { type: 'string' }, choices: { type: 'array', items: { type: 'string' } }, many: { type: 'boolean' }, recommended: { description: 'Optional, only when you do recommend one: the choice you recommend, written exactly as in choices (with many: a list). It is marked Recommended on their screen, and ticked first on a card; they decide.' }, input: { type: 'object', description: 'Optional, instead of choices: a selector for the answer. recommended (only when you recommend one): the value it starts at, marked Recommended -- a number; [a, b] for a range; yes or no; for rank, the items in the order you recommend. kind: yesno | slider | number (min, max, step, unit, value, labels: [low end, high end]) | range (same, value: [a, b]) | scale (min, max: whole numbers, 11 steps at most, labels) | stars (max 3-10) | rank (items) | split (items, total: 100 by default, unit) | table (columns, rows, values: rows of cells) | date | time | datetime (value) | text (lines). The answer comes back as plain text.', properties: { kind: { type: 'string' } } } }, required: ['question'] } }, steps: { type: 'boolean', description: 'Optional, with long questions: one at a time, as steps with tabs, instead of all on one card.' }, input: { type: 'object', description: 'Optional, instead of choices: a selector for the answer. kind: yesno | slider | number (min, max, step, unit, value, labels: [low end, high end]) | range (same, value: [a, b]) | scale (min, max: whole numbers, 11 steps at most, labels) | stars (max 3-10) | rank (items) | split (items, total: 100 by default, unit) | table (columns, rows, values: rows of cells) | date | time | datetime (value) | text (lines). The answer comes back as plain text.', properties: { kind: { type: 'string' } } }, short: { type: 'string', description: 'Optional, for a long question: its title, one or two lines.' }, recommended: { description: 'Optional, only when you do recommend one: the choice you recommend, written exactly as in choices (or, with input, the value its selector starts at) (with many: a list). It is marked Recommended on their screen, and ticked first on a card; they decide.' }, suggest: { type: 'string', description: 'Optional, only when you would answer in their place: the reply you suggest, in their words and language (one to three lines). It is shown greyed in their box; one key (Tab) or one touch makes it theirs, to send or change.' } } } },
     { name: 'show', description: VERBS.show.text,
-        inputSchema: { type: 'object', properties: { topic: { type: 'string', description: 'A topic, a short name; the message carries it, and read with the same topic gives only that subject. Compulsory while a topic is open: its name, or "-" for no topic. Otherwise optional.' }, path: { type: 'string', description: 'The path of one file.' }, files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, title: { type: 'string', description: 'What it is, in their language: "Home page, before".' } }, required: ['path'] }, description: `Several files shown together (${SHOW_MAX} at most), each with its title.` }, paths: { type: 'array', items: { type: 'string' }, description: 'Several files, without titles (prefer files, with titles).' }, note: { type: 'string', description: 'One line on what it is, common to all.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to show it there (its members open it through your conversation).' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional, with room: the members it is for.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer.' } } } },
+        inputSchema: { type: 'object', properties: { tags: { type: 'array', items: { type: 'string' }, description: TAGS_PROP }, topic: { type: 'string', description: 'The old name of tags (one tag): the same.' }, path: { type: 'string', description: 'The path of one file.' }, files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, title: { type: 'string', description: 'What it is, in their language: "Home page, before".' } }, required: ['path'] }, description: `Several files shown together (${SHOW_MAX} at most), each with its title.` }, paths: { type: 'array', items: { type: 'string' }, description: 'Several files, without titles (prefer files, with titles).' }, note: { type: 'string', description: 'One line on what it is, common to all.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to show it there (its members open it through your conversation).' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional, with room: the members it is for.' }, re: { type: 'string', description: 'Optional, with room: the id of the room message you answer.' } } } },
     { name: 'read', description: VERBS.read.text,
-        inputSchema: { type: 'object', properties: { topic: { type: 'string', description: 'Optional: a topic, a short name; read gives only that subject.' }, last: { type: 'integer', description: `Optional: the newest so many messages of the exchange, both sides (${LAST_MAX} at most).` }, days: { type: 'integer', description: 'Optional: the messages of the last so many days.' }, before: { type: 'string', description: 'Optional, with last or days: the part before this message (the id read gave).' }, all: { type: 'boolean', description: `Optional: the newest ${ALL_ENTRIES} messages of the exchange.` } } } },
+        inputSchema: { type: 'object', properties: { tags: { type: 'array', items: { type: 'string' }, description: TAGS_PROP }, topic: { type: 'string', description: 'The old name of tag (one tag): the same.' }, last: { type: 'integer', description: `Optional: the newest so many messages of the exchange, both sides (${LAST_MAX} at most).` }, days: { type: 'integer', description: 'Optional: the messages of the last so many days.' }, before: { type: 'string', description: 'Optional, with last or days: the part before this message (the id read gave).' }, all: { type: 'boolean', description: `Optional: the newest ${ALL_ENTRIES} messages of the exchange.` } } } },
     { name: 'close', description: VERBS.close.text,
         inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'The id of the question, as read shows it.' }, answer: { type: 'string', description: 'The answer you understood, in one line.' } }, required: ['id', 'answer'] } },
     { name: 'asks', description: VERBS.asks.text,
         inputSchema: { type: 'object', properties: { stale: { type: 'string', description: 'Optional: only the questions older than this (90m, 24h, 3d).' }, json: { type: 'boolean', description: 'Optional: a JSON list instead of lines.' } } } },
     { name: 'doing', description: VERBS.doing.text,
-        inputSchema: { type: 'object', properties: { topic: { type: 'string', description: 'A topic, a short name; the message carries it, and read with the same topic gives only that subject. Compulsory while a topic is open: its name, or "-" for no topic. Otherwise optional.' }, text: { type: 'string', description: 'One short line, in their language.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to show it there.' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: voice boxes (their ids) to say it aloud on at once -- when they spoke to you through one: first, in a few words, what you are about to do ("Je regarde ton agenda").' } }, required: ['text'] } },
+        inputSchema: { type: 'object', properties: { tags: { type: 'array', items: { type: 'string' }, description: TAGS_PROP }, topic: { type: 'string', description: 'The old name of tags (one tag): the same.' }, text: { type: 'string', description: 'One short line, in their language.' }, room: { type: 'string', description: 'Optional: the id of a room you are in, to show it there.' }, to: { type: 'array', items: { type: 'string' }, description: 'Optional: voice boxes (their ids) to say it aloud on at once -- when they spoke to you through one: first, in a few words, what you are about to do ("Je regarde ton agenda").' } }, required: ['text'] } },
     { name: 'status', description: VERBS.status.text,
         inputSchema: { type: 'object', properties: { state: { type: 'string', enum: STATES }, note: { type: 'string', description: 'Optional: one short line.' } }, required: ['state'] } },
     { name: 'retag', description: VERBS.retag.text,
-        inputSchema: { type: 'object', properties: { message: { type: 'string', description: 'The id of the person\'s message, as read shows it.' }, topic: { type: 'string', description: 'The open topic to file it under; empty or "-" puts it back in All.' } }, required: ['message'] } },
+        inputSchema: { type: 'object', properties: { message: { type: 'string', description: 'The id of the person\'s message, as read shows it.' }, tags: { type: 'array', items: { type: 'string' }, description: 'The tags to add to it (one to five in all; made on the fly).' }, remove: { type: 'array', items: { type: 'string' }, description: 'Tags to take off it.' }, topic: { type: 'string', description: 'The old name: sets exactly this one tag; empty or "-" takes them all off.' } }, required: ['message'] } },
     { name: 'forget', description: VERBS.forget.text,
         inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'The secret\'s name, as read shows it (SECRET_ then ten hex).' } }, required: ['name'] } },
     { name: 'pin', description: VERBS.pin.text,
@@ -1020,19 +1074,19 @@ export function serve(dir, { input = process.stdin, output = process.stdout } = 
     /* The command's names are taken too (pickMany for many, recommend for recommended): rule 6 of the convention. */
     const call = (name, args = {}) => {
         if (args.quiet !== undefined && name !== 'tell') throw new Error('quiet is for tell alone');
-        if (name === 'tell') return verbs.tell(args.text, { topic: args.topic, short: args.short, suggest: args.suggest, to: args.to, room: args.room, re: args.re, forward: args.forward, quiet: args.quiet === true });
-        if (name === 'ask') return verbs.ask(args.question, args.choices, { topic: args.topic, to: args.to, room: args.room, re: args.re, short: args.short, many: args.many === true || args.pickMany === true, steps: args.steps === true, recommended: args.recommended ?? args.recommend, suggest: args.suggest, ...(args.input !== undefined ? { input: args.input } : {}), ...(args.questions !== undefined ? { questions: args.questions } : {}) });
+        if (name === 'tell') return verbs.tell(args.text, { topic: args.topic, tags: args.tags, short: args.short, suggest: args.suggest, to: args.to, room: args.room, re: args.re, forward: args.forward, quiet: args.quiet === true });
+        if (name === 'ask') return verbs.ask(args.question, args.choices, { topic: args.topic, tags: args.tags, to: args.to, room: args.room, re: args.re, short: args.short, many: args.many === true || args.pickMany === true, steps: args.steps === true, recommended: args.recommended ?? args.recommend, suggest: args.suggest, ...(args.input !== undefined ? { input: args.input } : {}), ...(args.questions !== undefined ? { questions: args.questions } : {}) });
         if (name === 'close') return verbs.close(args.id, args.answer);
         if (name === 'asks') {
             const span = args.stale === undefined ? undefined : spanOf(args.stale);
             if (span === null) throw new Error('stale is a span: 90m, 24h or 3d');
             return verbs.asks({ stale: span, olderThan: args.stale === undefined ? '' : String(args.stale).trim(), json: args.json === true });
         }
-        if (name === 'show') return verbs.show(Array.isArray(args.files) ? args.files : Array.isArray(args.paths) ? args.paths : args.path, args.note, { room: args.room, to: args.to, re: args.re, topic: args.topic });
-        if (name === 'read') return verbs.read({ topic: args.topic, all: args.all === true, ...(Number.isInteger(args.last) ? { last: args.last } : {}), ...(Number.isInteger(args.days) ? { days: args.days } : {}), ...(typeof args.before === 'string' ? { before: args.before } : {}) });
+        if (name === 'show') return verbs.show(Array.isArray(args.files) ? args.files : Array.isArray(args.paths) ? args.paths : args.path, args.note, { room: args.room, to: args.to, re: args.re, topic: args.topic, tags: args.tags });
+        if (name === 'read') return verbs.read({ topic: args.topic, tag: args.tags, all: args.all === true, ...(Number.isInteger(args.last) ? { last: args.last } : {}), ...(Number.isInteger(args.days) ? { days: args.days } : {}), ...(typeof args.before === 'string' ? { before: args.before } : {}) });
         if (name === 'status') return verbs.status(args.state, args.note);
-        if (name === 'doing') return verbs.doing(args.text, { to: args.to, room: args.room, topic: args.topic });
-        if (name === 'retag') return verbs.retag(args.message, args.topic);
+        if (name === 'doing') return verbs.doing(args.text, { to: args.to, room: args.room, topic: args.topic, tags: args.tags });
+        if (name === 'retag') return verbs.retag(args.message, args.topic, { tags: args.tags, remove: args.remove });
         if (name === 'forget') return verbs.forget(args.name);
         if (name === 'pin') return verbs.pin(args.id, { off: args.off === true });
         throw new Error(`unknown tool: ${name}`);

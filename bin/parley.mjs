@@ -2,7 +2,7 @@
 /* THE COMMAND: the verbs for any agent that can run a command. It writes
  * the same files as the MCP server, through the same code (server/).
  *
- *   parley read [--last N | --days D] [--before ID] [--topic NAME] | topic | topics | tell | ask | asks | show | close | doing | status | pin | guide | --help
+ *   parley read [--last N | --days D] [--before ID] [--tag NAME] | tags | topic | topics | tell | ask | asks | show | close | doing | status | pin | guide | --help
  *   parley VERB --help, parley help VERB: that verb's help, the same text as its MCP tool (server/parley-mcp.mjs, VERBS)
  *
  * Exit codes: 0 done; 1 refused (said on standard error); 2 no folder found;
@@ -61,16 +61,14 @@ export const GUIDE = `How to work with the person through Parley
 6. Forgot how? parley guide.
    Every command: parley --help
 
-7. Several subjects in one conversation: topics.
-   One topic = one label (parley tell --topic NAME, also ask, doing, show); read only yours with parley read --topic NAME.
-   You decide whether a sub-agent helps on a topic; if not, do it yourself. Isolation is only a convention (same rights).
-   When a message of the person is filed in a topic, answer with that topic ONLY: nothing of another topic in the answer. If you need another topic, say so and ask first. Take care with first names and names that several topics share: that is where answers leaked between topics.
-   parley read says under such a message: (topic NAME: answer with this topic only; if you need another topic, say so and ask).
-   parley topic NAME --mission "one sentence"; parley topics lists them.
-   While a topic is open, every tell, ask, show and doing MUST say where it goes: --topic NAME, or --topic - for no topic; otherwise it is refused and nothing is sent. (status and read need none.) With no open topic, nothing changes.
-   If a message of the person clearly concerns an open topic, file it with retag; if you hesitate, leave it in All.
-   parley read says "not filed" under a message left in All while topics are open: file it with parley retag ID --topic NAME, or leave it (in doubt, leave it).
-   A topic no longer useful: close it yourself only when it is clearly and obviously finished; otherwise propose it with a parley ask card. Either way tell the person in one line. Close: parley topic NAME --close.
+7. Several subjects in one conversation: tags (optional, off by default).
+   A tag is a short label on a message: parley tell --tag NAME, again for each (5 at most; also ask, doing, show; --topic NAME is the same). A new name makes a new tag, nothing to declare. Read only one with parley read --tag NAME.
+   Sorting is OPTIONAL: nothing is asked of you until it is on (parley tags says where it stands, and the tags in use). When several subjects mix, propose it with a parley ask card; if they agree: parley tags on (off again: parley tags off). Never turn it on alone.
+   While it is on, every tell, ask, show and doing MUST say where it goes: --tag NAME (again for each), or --tag - for no tag; otherwise it is refused and nothing is sent. (status and read need none.)
+   While it is on, parley read says under a message with tags: read the tags of the message you answer with parley read --tag NAME; bring nothing from another tag without saying so. Take care with first names and names that several tags share: that is where answers leaked between subjects.
+   It says "not tagged" under a message without tags: tag it with parley retag ID --tag NAME (--remove NAME takes one off), or leave it (in doubt, leave it).
+   You decide whether a sub-agent helps on a tag; if not, do it yourself. Isolation is only a convention (same rights).
+   An older conversation: a topic reads as one tag (parley topic NAME --mission "one sentence"; parley topics lists them). A topic no longer useful: close it yourself only when it is clearly and obviously finished; otherwise propose it with a parley ask card. Either way tell the person in one line. Close: parley topic NAME --close.
 
 What their screen shows (more: parley tell --help, parley ask --help, parley show --help):
 
@@ -295,7 +293,7 @@ export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () =
     if (!folder) return { code: 2, out: '', err: `No ${FOLDER} folder here or above. Run it from your work folder, or give --dir FOLDER.\n` };
     const text = (value) => (value === '-' ? stdin().replace(/\n$/, '') : value);
     const verbs = bridge(folder);
-    const room = opts['--room'], topic = opts['--topic'], re = opts['--re'], short = opts['--short'], suggest = opts['--suggest'];
+    const room = opts['--room'], topic = opts['--topic'], tags = opts['--tag'], re = opts['--re'], short = opts['--short'], suggest = opts['--suggest'];
     try {
         let said;
         if (verb === 'read') {
@@ -311,13 +309,17 @@ export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () =
             }
             if (how.last !== undefined && how.days !== undefined) return refused(verb, 'read takes --last or --days, not both');
             if (opts['--topic'] !== undefined) how.topic = opts['--topic'];
+            if (opts['--tag'] !== undefined) how.tag = opts['--tag'];
+            { const named = new Set([...(opts['--tag'] ?? []), ...(opts['--topic'] === undefined ? [] : [opts['--topic']])]); if (named.size > 1) return refused(verb, 'read one tag at a time: --tag NAME'); }
             said = verbs.readNow(how);
             if (!/^(No new message|Nothing was written yet)/.test(said)) said = `${said}\n${REMINDER}`;
             /* The open topics, last: a line only when some are declared. */
             const reminded = verbs.topicsLine();
             if (reminded) said = `${said}\n${reminded}`;
+            const tagged = verbs.tagsLine();
+            if (tagged) said = `${said}\n${tagged}`;
         }
-        else if (verb === 'tell') said = verbs.tell(text(plain.join(' ')), { short, suggest, to, room, topic, re, forward: opts['--forward'], quiet: opts['--quiet'] === true });
+        else if (verb === 'tell') said = verbs.tell(text(plain.join(' ')), { short, suggest, to, room, topic, tags, re, forward: opts['--forward'], quiet: opts['--quiet'] === true });
         else if (verb === 'ask') {
             const many = opts['--pick-many'] === true;
             const recommend = opts['--recommend'] ?? [];
@@ -329,8 +331,8 @@ export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () =
                 const asked = Array.isArray(given) ? { questions: given } : given && typeof given === 'object' ? given : {};
                 /* One question with a selector: {"question", "input"}; several: {"questions": [...], "steps"?}. */
                 said = asked.input !== undefined && asked.questions === undefined
-                    ? verbs.ask(asked.question ?? '', undefined, { short: short ?? asked.short, input: asked.input, recommended: asked.recommended, suggest: suggest ?? asked.suggest, to, room, topic, re })
-                    : verbs.ask(asked.question ?? asked.intro ?? '', undefined, { short: short ?? asked.short, questions: asked.questions ?? null, steps: asked.steps === true, to, room, topic, re });
+                    ? verbs.ask(asked.question ?? '', undefined, { short: short ?? asked.short, input: asked.input, recommended: asked.recommended, suggest: suggest ?? asked.suggest, to, room, topic, tags, re })
+                    : verbs.ask(asked.question ?? asked.intro ?? '', undefined, { short: short ?? asked.short, questions: asked.questions ?? null, steps: asked.steps === true, to, room, topic, tags, re });
                 return { code: 0, out: `${said}\n`, err: '' };
             }
             /* The question first, then its answers: "-" (the question from standard input) is the
@@ -340,7 +342,7 @@ export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () =
             if (plain.slice(1).includes('-')) return refused(verb, 'The question comes first, then its answers: parley ask [--short "title"] "question" (or -) [--choice "answer" ...]');
             const question = plain[0] === undefined ? '' : text(plain[0]);
             if (!String(question).trim()) return refused(verb, 'A question needs its text: parley ask "question" [--choice "answer" ...]');
-            said = verbs.ask(question, [...plain.slice(1), ...(opts['--choice'] ?? [])], { short, many, ...(recommend.length ? { recommended: many ? recommend : recommend[0] } : {}), suggest, to, room, topic, re });
+            said = verbs.ask(question, [...plain.slice(1), ...(opts['--choice'] ?? [])], { short, many, ...(recommend.length ? { recommended: many ? recommend : recommend[0] } : {}), suggest, to, room, topic, tags, re });
         }
         else if (verb === 'asks') {
             if (plain.length) return refused(verb, 'asks takes nothing, or --stale 24h, --json');
@@ -355,16 +357,22 @@ export function run(argv, { env = process.env, cwd = process.cwd(), stdin = () =
         }
         else if (verb === 'topics') { if (plain.length) return refused(verb, 'topics takes nothing'); said = verbs.topics(); }
         else if (verb === 'close') said = verbs.close(plain[0], text(plain.slice(1).join(' ')));
-        else if (verb === 'doing') said = verbs.doing(text(plain.join(' ')), { to, room, topic });
+        else if (verb === 'doing') said = verbs.doing(text(plain.join(' ')), { to, room, topic, tags });
         else if (verb === 'forget') said = verbs.forget(plain[0]);
+        else if (verb === 'tags') {
+            if (plain.length > 1) return refused(verb, 'parley tags [on | off]');
+            if (plain.length === 1 && plain[0] !== 'on' && plain[0] !== 'off') return refused(verb, 'parley tags [on | off]');
+            said = verbs.tags(plain[0]);
+        }
         else if (verb === 'retag') {
-            if (plain.length !== 1) return refused(verb, 'parley retag MESSAGE_ID --topic NAME | --none');
-            if (opts['--none'] === true && opts['--topic'] !== undefined && opts['--topic'] !== '-') return refused(verb, '--topic NAME or --none, not both');
-            if (opts['--none'] !== true && opts['--topic'] === undefined) return refused(verb, 'give --topic NAME, or --none to put it back in All');
-            said = verbs.retag(plain[0], opts['--none'] === true ? '-' : opts['--topic']);
+            if (plain.length !== 1) return refused(verb, 'parley retag MESSAGE_ID --tag NAME [--tag NAME] [--remove NAME] | --none');
+            const none = opts['--none'] === true;
+            if (none && (opts['--tag'] !== undefined || opts['--remove'] !== undefined || (opts['--topic'] !== undefined && opts['--topic'] !== '-'))) return refused(verb, '--none empties it: not with --tag, --remove or --topic NAME');
+            if (!none && opts['--tag'] === undefined && opts['--remove'] === undefined && opts['--topic'] === undefined) return refused(verb, 'give --tag NAME, --remove NAME, or --none to take them all off');
+            said = verbs.retag(plain[0], opts['--topic'], { tags, remove: opts['--remove'], none });
         }
         else if (verb === 'pin') { if (plain.length !== 1) return refused(verb, 'parley pin ID [--off]: the id of one message, as read shows it'); said = verbs.pin(plain[0], { off: opts['--off'] === true }); }
-        else if (verb === 'show') { const { files, note } = showing(plain, cwd); said = verbs.show(files.length === 1 && !files[0].title ? files[0].path : files, note, { from: cwd, room, to, re, topic }); }
+        else if (verb === 'show') { const { files, note } = showing(plain, cwd); said = verbs.show(files.length === 1 && !files[0].title ? files[0].path : files, note, { from: cwd, room, to, re, topic, tags }); }
         else said = verbs.status(plain[0], plain.slice(1).join(' '));
         return { code: 0, out: `${said}\n`, err: '' };
     } catch (error) {

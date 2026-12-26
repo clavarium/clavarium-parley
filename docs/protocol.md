@@ -31,7 +31,7 @@ The command finds the folder as git finds a repository: `--dir`, else
 | `parley ask [--short TITLE] [--pick-many] QUESTION [CHOICE ...]` | `ask(question, choices?, many?, short?)` | `{kind:"ask", text, choices, many?, short?}` (`many: true` only when given, with two choices or more) | at once: it never waits for the answer |
 | `parley ask [--short TITLE] --group -`, the questions as JSON on standard input | `ask({short?, question?, questions: [{id?, label?, question, choices?, many?}]})` | `{kind:"ask", text, choices: [], questions, intro?, short?}` | at once: 2 to 5 questions, one card, one Send |
 | `parley close ID ANSWER` | `close(id, answer)` | `{kind:"close", answers, text}` | at once; ID is the question's, or its first 8 characters or more |
-| `parley retag MESSAGE_ID --topic NAME` (or `--none`) | `retag(message, topic?)` | `{kind:"retag", text: "", retag, topic, by:"ai"}` | the AI files a message of the person under a declared, open topic (event on the agent side; `topic: null` = back in All; last event wins; the person's line and words never change; refused for its own message, an unknown id, an unknown or closed topic, or a topic the person chose). The host hands the person's message with `topic` and `topicBy:"ai"`; the event itself is no message |
+| `parley retag MESSAGE_ID --tag NAME [--tag NAME] [--remove NAME]` (or `--none`; `--topic NAME` sets exactly that one) | `retag(message, topic?, tags?, remove?)` | `{kind:"retag", text: "", retag, tags: [...], topic, by:"ai"}` | the AI tags a message of the person (event on the agent side; `tags` is the whole set it carries now, `[]` = back in All; `topic` the first, or null, for an older reader; an older event with only `topic` reads as `tags: [topic]`; last event wins; the person's line and words never change) |
 | `parley pin ID [--off]` | `pin(id, off?)` | `{kind:"pin", text: "", pin, quote, toAt, removed?}` | at once; ID is any message's, either side, or its first 8 characters or more; refused if there is none; 5 stand at most, the oldest leaving |
 | `parley show PATH [NOTE]` | `show(path, note?)` | `{kind:"show", path, text}`, the path made whole | at once; refused if there is no such file |
 | `parley show A="title" B="title" [NOTE]` | `show({files: [{path, title}], note?})` (or `paths`) | `{kind:"show", path, text, files: [{path, title?}]}`, twelve at most, `path` the first | at once: one gallery, each with its title |
@@ -79,6 +79,34 @@ doing now, at each new step; it means it works: a `doing` after `done` or
 `id` (unique) and `at` (the time, ISO 8601). A text may come from standard
 input with `-`. Exit codes of the command: 0 done, 1 refused, 2 no folder,
 64 not understood.
+
+## Tags, and sorting that is optional (26-12)
+
+A message of either side may carry `tags: ["A","B"]`: one to five short names
+(`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`), made on the fly, nothing to declare. The
+command: `--tag NAME`, again for each, on `tell`, `ask`, `show`, `doing`; the
+posted line also carries `topic`, the first tag, for a screen that only knows
+topics. `--topic NAME` is the same as `--tag NAME`. An older line with only
+`topic` reads as `tags: [topic]`; no journal is ever rewritten. `parley read
+--tag NAME` gives the messages with that tag (theirs on it, or answering one of
+its cards), one tag at a time, with its own place. `parley tags` lists the tags
+in use with their counts.
+
+Sorting is **optional and off by default**. Its one setting is a file in the
+chat's folder, written by `parley tags on` / `parley tags off` or by the server
+(a missing or broken file is off), read at each use:
+
+    tags.json    {"on": true, "at": "2026-12-26T09:00:00.000Z"}
+
+Off: nothing is asked of the agent, and `read` adds no "not tagged" and no
+"read the tags" line. On: `tell`, `ask`, `show` and `doing` must say where they
+go, `--tag NAME` (again for each) or `--tag -` for no tag, else nothing is sent;
+`status`, `read` and a message in a room need none; `read` says "not tagged"
+under a message of theirs without tags (tag it with `retag`, or leave it), and
+"read the tags of the message you answer" under one with tags; `read` ends with
+the tags in use. Nothing is open or closed for a tag, and none has a mission
+(topics already declared in `topics.json` stay as they are and read as tags).
+
 
 ## A pulse, from the agent's tool
 

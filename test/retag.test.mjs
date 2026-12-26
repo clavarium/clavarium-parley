@@ -41,20 +41,20 @@ test('retag: an append-only event on the agent side; the person\'s line and text
     assert.equal(all.filter((x) => x.kind === 'retag').length, 0, 'the event is no message');
 });
 
-test('retag refuses a message of the AI, an unknown id, an unknown or closed topic, a topic the person chose; nothing is written', (t) => {
+test('retag refuses a message of the AI, an unknown id, tags the person chose; nothing is written (an unknown or closed topic is just a tag now)', (t) => {
     const cwd = setup(t);
     go(cwd, ['tell', '--topic', '-', 'my own words']);
     const mine = lines(cwd, 'from-agent.jsonl').find((m) => m.kind === 'say');
     const size = readFileSync(file(cwd, 'from-agent.jsonl'), 'utf8');
-    for (const args of [['retag', mine.id, '--topic', 'billing'], ['retag', 'nope-nope-nope', '--topic', 'billing'], ['retag', P1, '--topic', 'ghost'], ['retag', P1, '--topic', 'old'], ['retag', P2, '--topic', 'billing']]) {
+    for (const args of [['retag', mine.id, '--topic', 'billing'], ['retag', 'nope-nope-nope', '--topic', 'billing'], ['retag', P2, '--topic', 'billing']]) {
         const r = go(cwd, args);
         assert.equal(r.code, 1, args.join(' '));
         assert.ok(r.err.length > 10);
     }
     assert.match(go(cwd, ['retag', mine.id, '--topic', 'billing']).err, /yours|person/i);
-    assert.match(go(cwd, ['retag', P1, '--topic', 'old']).err, /closed/i);
-    assert.match(go(cwd, ['retag', P1, '--topic', 'ghost']).err, /declared|no such topic/i);
     assert.equal(readFileSync(file(cwd, 'from-agent.jsonl'), 'utf8'), size);
+    assert.equal(go(cwd, ['retag', P1, '--topic', 'ghost']).code, 0, 'no declaration needed');
+    assert.equal(go(cwd, ['retag', P1, '--topic', 'old']).code, 0, 'nothing is closed');
 });
 
 test('retag --none (or -) puts it back in « All »; the last event wins', (t) => {
@@ -87,9 +87,9 @@ test('read --topic counts a retagged message in its topic; the open-topics line 
 test('the MCP tool retag (message, topic), the guide line, the help', () => {
     const tool = TOOLS.find((x) => x.name === 'retag');
     assert.ok(tool);
-    assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['message', 'topic']);
+    assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['message', 'remove', 'tags', 'topic']);
     assert.ok(VERBS.retag);
-    assert.match(GUIDE, /If a message of the person clearly concerns an open topic, file it with retag; if you hesitate, leave it in All\./);
+    assert.match(GUIDE, /tag it with parley retag ID --tag NAME \(--remove NAME takes one off\), or leave it \(in doubt, leave it\)/);
     assert.match(HELP, /parley retag/);
 });
 

@@ -30,7 +30,7 @@ test('a topic name must be short and plain: a bad one is refused and nothing is 
     const cwd = home(t);
     const r = go(cwd, ['tell', '--topic', 'not ok/..', 'x']);
     assert.equal(r.code, 1);
-    assert.match(r.err, /topic/);
+    assert.match(r.err, /tag/);
     assert.equal(readFileSync(join(cwd, '.parley', 'from-agent.jsonl'), 'utf8').trim(), '');
 });
 
@@ -100,8 +100,8 @@ test('parley topic NAME --mission "..." keeps one sentence in topics.json; parle
 });
 
 test('the help and the guide tell the AI how to use topics, in three lines; topic and topics are command-only', () => {
-    assert.match(GUIDE, /--topic/);
-    assert.match(GUIDE, /one topic = one label/i);
+    assert.match(GUIDE, /--topic NAME is the same/);
+    assert.match(GUIDE, /--tag NAME/);
     assert.match(GUIDE, /only a convention/i);
     assert.match(HELP, /parley topics/);
     assert.equal(VERBS.topic.tool, false);
@@ -239,26 +239,28 @@ test('closing a topic dates it (closedAt, ISO); opening it again clears the date
 const stdout = (cwd) => readFileSync(join(cwd, '.parley', 'from-agent.jsonl'), 'utf8').trim();
 const MESSAGES = (cwd) => [['tell', 'hello'], ['ask', 'Which?', 'A', 'B'], ['doing', 'running'], ['show', join(cwd, 'a.txt')]];
 
-test('with an open topic, tell, ask, show and doing without a topic are refused and nothing is sent', (t) => {
+test('with sorting on, tell, ask, show and doing without a tag are refused and nothing is sent (the open topics are tags in use)', (t) => {
     const cwd = home(t);
     writeFileSync(join(cwd, 'a.txt'), 'x');
     go(cwd, ['topic', 'billing', '--mission', 'invoices']);
     go(cwd, ['topic', 'travel', '--mission', 'the trip']);
+    go(cwd, ['tags', 'on']);
     const before = stdout(cwd);
     for (const [verb, ...rest] of MESSAGES(cwd)) {
         const r = go(cwd, [verb, ...rest]);
         assert.equal(r.code, 1, `${verb} should be refused`);
         assert.match(r.err, /billing, travel/, verb);
-        assert.match(r.err, /--topic NAME/, verb);
-        assert.match(r.err, /--topic -/, verb);
+        assert.match(r.err, /--tag NAME/, verb);
+        assert.match(r.err, /--tag -/, verb);
     }
     assert.equal(stdout(cwd), before, 'nothing was posted');
 });
 
-test('with an open topic, --topic NAME passes, and so does --topic - (no topic, said out loud)', (t) => {
+test('with sorting on, --topic NAME passes, and so does --topic - (no topic, said out loud)', (t) => {
     const cwd = home(t);
     writeFileSync(join(cwd, 'a.txt'), 'x');
     go(cwd, ['topic', 'billing', '--mission', 'invoices']);
+    go(cwd, ['tags', 'on']);
     for (const [verb, ...rest] of MESSAGES(cwd)) {
         assert.equal(go(cwd, [verb, '--topic', 'billing', ...rest]).code, 0, `${verb} --topic billing`);
         assert.equal(go(cwd, [verb, '--topic', '-', ...rest]).code, 0, `${verb} --topic -`);
@@ -267,67 +269,68 @@ test('with an open topic, --topic NAME passes, and so does --topic - (no topic, 
     assert.deepEqual(posted.map((m) => m.topic), ['billing', undefined, 'billing', undefined, 'billing', undefined, 'billing', undefined]);
 });
 
-test('status and read need no topic even when one is open', (t) => {
+test('status and read need no topic even when sorting is on', (t) => {
     const cwd = home(t);
     go(cwd, ['topic', 'billing', '--mission', 'invoices']);
+    go(cwd, ['tags', 'on']);
     const r = go(cwd, ['status', 'working']);
     assert.equal(r.code, 0, r.err);
     assert.equal(go(cwd, ['read']).code, 0);
     assert.equal(go(cwd, ['read', '--topic', 'billing']).code, 0);
 });
 
-test('without an open topic nothing changes: no topic declared, or all closed', (t) => {
+test('with sorting off nothing changes: no topic declared, all closed, or still open (off is the default)', (t) => {
     const cwd = home(t);
     assert.equal(go(cwd, ['tell', 'one']).code, 0);
     go(cwd, ['topic', 'old', '--mission', 'done']);
     go(cwd, ['topic', 'old', '--close']);
+    go(cwd, ['topic', 'open-one', '--mission', 'still open']);
     for (const [verb, ...rest] of [['tell', 'two'], ['doing', 'x'], ['ask', 'Q?', 'A', 'B']]) assert.equal(go(cwd, [verb, ...rest]).code, 0, verb);
 });
 
 test('a room message needs no topic (topics are of the own thread)', (t) => {
     const cwd = home(t);
     go(cwd, ['topic', 'billing', '--mission', 'invoices']);
+    go(cwd, ['tags', 'on']);
     const r = go(cwd, ['tell', '--room', 'nope', 'x']);
     assert.doesNotMatch(r.err, /Open topics|topics are open/);
 });
 
-test('read says a message left in All is not filed when a topic is open, and says nothing otherwise', (t) => {
+test('with sorting on, read says a message left in All is not tagged (topics declared are tags in use); off: no mention', (t) => {
     const cwd = home(t);
     person(cwd, { id: 'aaaaaaaa11111111', text: 'first' });
-    let r = go(cwd, ['read']);
-    assert.doesNotMatch(r.out, /not filed/, 'no topic open: no mention');
+    assert.doesNotMatch(go(cwd, ['read']).out, /not tagged|not filed/, 'off: no mention');
     go(cwd, ['topic', 'billing', '--mission', 'invoices']);
     go(cwd, ['topic', 'travel', '--mission', 'the trip']);
     person(cwd, { id: 'bbbbbbbb22222222', text: 'second' });
     person(cwd, { id: 'cccccccc33333333', text: 'third', topic: 'travel' });
-    r = go(cwd, ['read']);
-    assert.match(r.out, /second[\s\S]*not filed: open topics: billing, travel; file it with parley retag bbbbbbbb --topic NAME, or leave it/);
-    assert.equal((r.out.match(/not filed/g) || []).length, 1, 'only the message in All');
-    go(cwd, ['topic', 'billing', '--close']); go(cwd, ['topic', 'travel', '--close']);
+    assert.doesNotMatch(go(cwd, ['read']).out, /not tagged|not filed/, 'open topics but sorting off: no mention');
+    go(cwd, ['tags', 'on']);
     person(cwd, { id: 'dddddddd44444444', text: 'fourth' });
-    assert.doesNotMatch(go(cwd, ['read']).out, /not filed/, 'all closed: no mention');
+    const r = go(cwd, ['read']).out;
+    assert.match(r, /fourth[\s\S]*not tagged: tags in use: travel, billing; tag it with parley retag dddddddd --tag NAME, or leave it/);
+    assert.equal((r.match(/not tagged/g) || []).length, 1, 'only the message with no tag');
 });
 
-test('a message already filed by a retag is not mentioned', (t) => {
+test('a message already tagged by a retag is not mentioned (sorting on)', (t) => {
     const cwd = home(t);
-    go(cwd, ['topic', 'billing', '--mission', 'invoices']);
+    go(cwd, ['tags', 'on']);
     person(cwd, { id: 'eeeeeeee55555555', text: 'fifth' });
     assert.equal(go(cwd, ['retag', 'eeeeeeee', '--topic', 'billing']).code, 0);
-    assert.doesNotMatch(go(cwd, ['read']).out, /not filed/);
+    assert.doesNotMatch(go(cwd, ['read']).out, /not tagged/);
 });
 
-test('read says, under a message filed in a topic, to answer with that topic only; nothing without topics', (t) => {
+test('sorting on: read says, under a message with tags, to read the tags of the message answered; nothing when off or without tags', (t) => {
     const cwd = home(t);
     person(cwd, { id: 'ffffffff66666666', text: 'plain' });
-    assert.doesNotMatch(go(cwd, ['read']).out, /answer with this topic only/, 'no topic: no line');
-    go(cwd, ['topic', 'billing', '--mission', 'invoices']);
-    go(cwd, ['topic', 'travel', '--mission', 'the trip']);
+    assert.doesNotMatch(go(cwd, ['read']).out, /read the tags/, 'no tag: no line');
+    go(cwd, ['tags', 'on']);
     person(cwd, { id: 'gggggggg77777777', text: 'filed at once', topic: 'travel' });
     person(cwd, { id: 'hhhhhhhh88888888', text: 'left in all' });
     person(cwd, { id: 'iiiiiiii99999999', text: 'filed later' });
     assert.equal(go(cwd, ['retag', 'iiiiiiii', '--topic', 'billing']).code, 0);
     const r = go(cwd, ['read']);
-    assert.match(r.out, /filed at once\n  \(topic travel: answer with this topic only; if you need another topic, say so and ask\)/);
-    assert.match(r.out, /filed later\n  \(topic billing: answer with this topic only; if you need another topic, say so and ask\)/);
-    assert.equal((r.out.match(/answer with this topic only/g) || []).length, 2, 'none under the message left in All');
+    assert.match(r.out, /filed at once\n  \(tags travel: read the tags of the message you answer with parley read --tag NAME; bring nothing from another tag without saying so\)/);
+    assert.match(r.out, /filed later\n  \(tags billing: /);
+    assert.equal((r.out.match(/read the tags of the message you answer/g) || []).length, 2, 'none under the message left in All');
 });

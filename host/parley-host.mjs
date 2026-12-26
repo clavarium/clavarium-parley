@@ -195,6 +195,12 @@ export const fill = (word, values = {}) => String(word ?? '').replace(/\{([a-z]+
 const NOT_SHOWN = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F​-‏‪-‮⁠-⁤⁦-⁩﻿]/gu;
 export const clean = (text, max = TEXT_MAX) => String(text ?? '').replace(/\r/g, '').replace(NOT_SHOWN, '').slice(0, max);
 const oneLine = (text, max) => clean(text, max).replace(/\s+/g, ' ').trim();
+/* TAGS (26-12): up to five short names on a line, either side; an older line with only topic reads as tags:[topic]. { tags, topic: the first }, or nothing. */
+const TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+const labelsOf = (m) => {
+    const list = Array.isArray(m?.tags) ? m.tags.filter((x) => typeof x === 'string' && TAG_RE.test(x)).slice(0, 5) : typeof m?.topic === 'string' && TAG_RE.test(m.topic) ? [m.topic] : [];
+    return list.length ? { tags: [...new Set(list)], topic: list[0] } : {};
+};
 /* What a message is about, when the person tapped it on the screen: a person
    of a family, a zone of a picture. Its label, the application's ref as it was
    written (opaque), the picture, and the zone as fractions of it. */
@@ -647,9 +653,9 @@ function cur(s, x) {
         const c = x.m.kind === 'ask' ? s.closes.get(x.m.id) : undefined;
         e = r || c ? { ...x.m, ...(r ? { reaction: r } : {}), ...(c ? { closed: c } : {}) } : x.m;
     } else {
-        /* Filed by the AI (a retag event): the label only; a topic the person chose stays theirs. */
+        /* Filed by the AI (a retag event): the labels only; tags the person chose stay theirs. */
         const filed = x.more.topic === undefined ? s.retags.get(x.m.id) : undefined;
-        e = { ...x.m, seen: x.seen, ...(x.seen && x.seenAt ? { seenAt: x.seenAt } : {}), ...x.more, ...(filed ? { topic: filed, topicBy: 'ai' } : {}) };
+        e = { ...x.m, seen: x.seen, ...(x.seen && x.seenAt ? { seenAt: x.seenAt } : {}), ...x.more, ...(filed?.length ? { topic: filed[0], tags: filed, topicBy: 'ai' } : {}) };
     }
     s.place.set(e, x.i);
     x.e = e;
@@ -759,7 +765,7 @@ export class Parley {
         /* Shown in a room too (07-11): a file it made, opened there through its own conversation. */
         if (!this.#room && (kind === 'say' || kind === 'ask' || kind === 'doing' || kind === 'show') && typeof m.room === 'string' && oneLine(m.room, 80)) entry.room = oneLine(m.room, 80);
         /* A topic (sub-conversations): the label the agent put on it, carried for a screen to show; never a signature. */
-        if (!this.#room && typeof m.topic === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(m.topic)) entry.topic = m.topic;
+        if (!this.#room) Object.assign(entry, labelsOf(m));
         if (entry.room && typeof m.forward === 'string' && oneLine(m.forward, 80)) entry.forward = oneLine(m.forward, 80);
         /* Several questions at once, one card: each well formed, ids unique; fewer than two, none (the text says them). */
         if (kind === 'ask' && Array.isArray(m.questions)) {
@@ -1193,7 +1199,7 @@ export class Parley {
         const e = this.#fromAgent(m);
         s.place.set(e, i);
         if (e.kind === 'close') { if (!ghost) s.closeLines.push(e); s.closes.set(e.answers, { text: e.text, at: e.at }); touch(s, e.answers); return; }
-        if (e.kind === 'retag') { if (this.#room || !e.retag) return; s.retags.set(e.retag, e.topic ?? null); if (!ghost) s.retagLines.push(e); touch(s, e.retag); return; }
+        if (e.kind === 'retag') { if (this.#room || !e.retag) return; s.retags.set(e.retag, labelsOf(e).tags ?? []); if (!ghost) s.retagLines.push(e); touch(s, e.retag); return; }
         if (e.kind === 'pin') { s.puts.agent.push({ by: 'agent', to: e.pin, at: e.at, removed: e.removed === true }); s.putTo.add(e.pin); s.pinsDirty = true; return; }
         if (STEP.has(e.kind)) { if (!ghost) s.steps.push(e); s.lastStep = e; if (e.kind === 'status') s.lastStatus = e; return; }
         const x = { from: 'agent', m: e, at: e.at, i, e: null };
@@ -1236,7 +1242,7 @@ export class Parley {
         const x = {
             from: 'person', i, e: null, seen, seenAt: seen ? seenAtOf(s, i) : null,
             m: { from: 'person', id: String(m.id ?? ''), at: String(m.at ?? ''), kind: 'say', text: this.#named(clean(m.text)), choices: [] },
-            more: { ...(typeof m.topic === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/.test(m.topic) ? { topic: m.topic } : {}), ...(m.answers ? { answers: String(m.answers), question: oneLine(m.question, 300) } : {}), ...(m.answers && Array.isArray(m.picked) ? { picked: m.picked.slice(0, 8).map((y) => oneLine(y, 200)).filter(Boolean) } : {}),
+            more: { ...labelsOf(m), ...(m.answers ? { answers: String(m.answers), question: oneLine(m.question, 300) } : {}), ...(m.answers && Array.isArray(m.picked) ? { picked: m.picked.slice(0, 8).map((y) => oneLine(y, 200)).filter(Boolean) } : {}),
                 ...(m.answers && Array.isArray(m.replies) ? { replies: m.replies.slice(0, GROUP_MAX).filter((r) => r && typeof r === 'object' && typeof r.id === 'string').map((r) => ({ id: oneLine(r.id, 30), ...(oneLine(r.label, 40) ? { label: oneLine(r.label, 40) } : {}), ...(Array.isArray(r.picked) ? { picked: r.picked.slice(0, 8).map((y) => oneLine(y, 200)).filter(Boolean) } : { text: clean(r.text).slice(0, 2000) }) })) } : {}), ...(m.re ? { re: String(m.re), quote: oneLine(m.quote, 300) } : {}), ...(Array.isArray(m.files) && m.files.length ? { files: this.#files(m.files) } : {}), ...(m.via === 'voice' ? { via: 'voice' } : {}), ...(aboutOf(m.about) ? { about: aboutOf(m.about) } : {}), ...(byOf(m.by) ? { by: byOf(m.by) } : {}), ...(writerOf(m.writer) ? { writer: writerOf(m.writer) } : {}), ...(m.room && typeof m.room === 'object' && oneLine(m.room.id, 80) ? { room: { id: oneLine(m.room.id, 80), name: oneLine(m.room.name, 60), ...(oneLine(m.room.message, 80) ? { message: oneLine(m.room.message, 80) } : {}) } } : {}) },
         };
         x.at = x.m.at;
